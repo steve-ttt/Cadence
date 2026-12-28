@@ -2,6 +2,22 @@
 
 Standalone, on-device Android ebook-to-audiobook app (`tech.thorley.cadence`) built with Kotlin and Jetpack Compose. Import **EPUB**, **HTML**, or **TXT** ebooks directly on your phone, split them into chapters with lossless text chunking, render audio via a pluggable generative TTS backend, play them back with chapter navigation and saved position, and export a single chaptered **M4B** audiobook.
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/screenshots/01-library-import.png" alt="Library and Import" width="220"/><br/><sub>Library &amp; Import</sub></td>
+    <td align="center"><img src="docs/screenshots/02-chapters-estimate.png" alt="Chapters and Cost Estimate" width="220"/><br/><sub>Chapters &amp; Cost Estimate</sub></td>
+    <td align="center"><img src="docs/screenshots/03-now-playing.png" alt="Now Playing" width="220"/><br/><sub>Now Playing</sub></td>
+    <td align="center"><img src="docs/screenshots/04-settings-provider.png" alt="Provider Settings" width="220"/><br/><sub>Settings &amp; Voice Preview</sub></td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="docs/screenshots/05-fold7-unfolded.png" alt="Galaxy Z Fold7 Unfolded Two-Pane Layout" width="520"/><br/>
+  <sub>Adaptive two-pane layout (Galaxy Z Fold7 unfolded)</sub>
+</p>
+
 ## Features
 
 - **On-device ebook ingestion:** Parses EPUB (spine/TOC + embedded cover art), HTML (including full WHATWG HTML5 entity decoding and spoken-safe `<sup>`/`<sub>` handling), and plain TXT into chapters with lossless chunking.
