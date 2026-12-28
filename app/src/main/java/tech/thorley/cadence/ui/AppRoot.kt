@@ -78,7 +78,7 @@ fun AppRoot(
         exportLauncher.launch("$safeName.m4b")
     }
 
-    val isExpanded = widthSizeClass == WindowWidthSizeClass.Expanded
+    val isExpanded = widthSizeClass != WindowWidthSizeClass.Compact
     val selectedBook = uiState.books.firstOrNull { it.id == uiState.selectedBookId }
     val playingBook = uiState.books.firstOrNull { it.id == playerState.bookId } ?: selectedBook
 
