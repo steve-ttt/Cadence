@@ -1,12 +1,16 @@
 package tech.thorley.cadence.tts
 
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 object WavAudio {
     const val SAMPLE_RATE = 24_000
@@ -187,5 +191,55 @@ object WavAudio {
             pcmOut.write(w, info.dataOffset.toInt(), info.dataSize.toInt())
         }
         return pcmToWav(pcmOut.toByteArray(), first.sampleRate, first.channels, first.bitsPerSample)
+    }
+
+    fun concatWavFiles(inputs: List<File>, output: File) {
+        val tmp = File(output.absoluteFile.parentFile, "${output.name}.tmp")
+        try {
+            val infos = inputs.map { parseHeader(it) }
+            val first = infos.firstOrNull()
+            if (first != null) {
+                for (info in infos) {
+                    require(info.sampleRate == first.sampleRate &&
+                        info.channels == first.channels &&
+                        info.bitsPerSample == first.bitsPerSample) {
+                        "Inconsistent WAV formats"
+                    }
+                }
+            }
+            val maxData = 0xFFFFFFFFL - 36L
+            require(infos.sumOf { it.dataSize } <= maxData) { "WAV output exceeds 4 GiB limit" }
+
+            var total = 0L
+            FileOutputStream(tmp).use { out ->
+                out.write(if (first == null) pcmToWav(ByteArray(0))
+                    else pcmToWav(ByteArray(0), first.sampleRate, first.channels, first.bitsPerSample))
+                val buffer = ByteArray(65536)
+                inputs.forEachIndexed { i, input ->
+                    RandomAccessFile(input, "r").use { raf ->
+                        raf.seek(infos[i].dataOffset)
+                        var remaining = infos[i].dataSize
+                        while (remaining > 0L) {
+                            val n = raf.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                            if (n < 0) throw EOFException("Unexpected end of WAV file: " + input.name)
+                            total += n
+                            require(total <= maxData) { "WAV output exceeds 4 GiB limit" }
+                            out.write(buffer, 0, n)
+                            remaining -= n
+                        }
+                    }
+                }
+            }
+            RandomAccessFile(tmp, "rw").use { raf ->
+                raf.seek(4)
+                raf.writeInt(Integer.reverseBytes((36L + total).toInt()))
+                raf.seek(40)
+                raf.writeInt(Integer.reverseBytes(total.toInt()))
+            }
+            Files.move(tmp.toPath(), output.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } catch (e: Throwable) {
+            tmp.delete()
+            throw e
+        }
     }
 }

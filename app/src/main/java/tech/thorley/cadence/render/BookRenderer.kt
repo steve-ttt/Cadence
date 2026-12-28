@@ -6,6 +6,9 @@ import tech.thorley.cadence.data.BookStorage
 import tech.thorley.cadence.tts.TtsProvider
 import tech.thorley.cadence.tts.WavAudio
 import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.Locale
 
 class BookRenderer(private val storage: BookStorage) {
     suspend fun render(
@@ -34,18 +37,33 @@ class BookRenderer(private val storage: BookStorage) {
             val ch = book.chapters[idx]
             onProgress(step, selected.size, ch.title)
             val audioFile = storage.chapterAudioFile(bookId, idx)
+            val chunkDir = File(storage.bookDir(bookId), String.format(Locale.US, "chunks/ch_%03d", ch.index))
             if (audioFile.exists() && audioFile.length() > 44 && !force) {
+                chunkDir.deleteRecursively()
                 return@forEachIndexed
             }
-            val chunks = TextChunker.chunkText(ch.text, maxChunkChars).filter { it.isNotBlank() }
-            val pieces = chunks.map { chunk -> provider.synthesize(chunk, model, voice, useFlex = useFlex) }
-            val wav = WavAudio.concatWavs(pieces)
-            val tmp = File(audioFile.parentFile, "${audioFile.name}.part")
-            tmp.writeBytes(wav)
-            if (!tmp.renameTo(audioFile)) {
-                audioFile.writeBytes(wav)
-                tmp.delete()
+            if (force && chunkDir.exists()) {
+                check(chunkDir.deleteRecursively()) { "Could not clear chunk cache: " + chunkDir }
             }
+            check(chunkDir.isDirectory || chunkDir.mkdirs()) { "Could not create chunk cache: " + chunkDir }
+            val chunks = TextChunker.chunkText(ch.text, maxChunkChars).filter { it.isNotBlank() }
+            val chunkFiles = chunks.mapIndexed { chunkIndex, chunk ->
+                val chunkFile = File(chunkDir, String.format(Locale.US, "chunk_%03d.wav", chunkIndex))
+                if (!isValidChunk(chunkFile)) {
+                    val bytes = provider.synthesize(chunk, model, voice, useFlex = useFlex)
+                    val tmp = File(chunkDir, "${chunkFile.name}.tmp")
+                    try {
+                        tmp.writeBytes(bytes)
+                        Files.move(tmp.toPath(), chunkFile.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+                    } catch (e: Throwable) {
+                        tmp.delete()
+                        throw e
+                    }
+                }
+                chunkFile
+            }
+            WavAudio.concatWavFiles(chunkFiles, audioFile)
+            chunkDir.deleteRecursively()
             fresh.add(idx)
             latestManifest = storage.rebuildManifest(
                 bookId = bookId,
@@ -68,5 +86,10 @@ class BookRenderer(private val storage: BookStorage) {
             modelId = model,
             voiceId = voice
         )
+    }
+
+    private fun isValidChunk(file: File): Boolean {
+        if (!file.isFile || file.length() <= 44L) return false
+        return runCatching { WavAudio.parseHeader(file).dataSize > 0L }.getOrDefault(false)
     }
 }
