@@ -1,0 +1,295 @@
+package tech.thorley.cadence.ui
+
+import android.app.Application
+import android.content.Intent
+import android.net.Uri
+import android.provider.OpenableColumns
+import androidx.core.content.FileProvider
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.work.WorkInfo
+import androidx.work.WorkManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import tech.thorley.cadence.CadenceApp
+import tech.thorley.cadence.data.AppSettings
+import tech.thorley.cadence.data.StoredBook
+import tech.thorley.cadence.ingest.EbookIngestor
+import tech.thorley.cadence.packaging.AndroidM4bExporter
+import tech.thorley.cadence.player.PlayerController
+import tech.thorley.cadence.player.PlayerUiState
+import tech.thorley.cadence.render.RenderBookWorker
+import java.io.File
+
+data class RenderStatus(
+    val running: Boolean = false,
+    val bookId: String? = null,
+    val done: Int = 0,
+    val total: Int = 0,
+    val currentTitle: String = ""
+)
+
+data class AppUiState(
+    val books: List<StoredBook> = emptyList(),
+    val selectedBookId: String? = null,
+    val settings: AppSettings = AppSettings(),
+    val renderStatus: RenderStatus = RenderStatus(),
+    val isPreviewLoading: Boolean = false,
+    val isExporting: Boolean = false,
+    val cachedWavBytes: Long = 0L,
+    val statusMessage: String? = null
+)
+
+class AppViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as CadenceApp
+    val storage = app.storage
+    val registry = app.registry
+    val playerController = PlayerController(application, app.storage, viewModelScope)
+
+    private val _uiState = MutableStateFlow(AppUiState())
+    val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
+    val playerState: StateFlow<PlayerUiState> = playerController.state
+
+    init {
+        refreshAll()
+    }
+
+    fun refreshAll() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val books = app.storage.listBooks()
+            val settings = app.settings.load()
+            val wavBytes = app.storage.totalWavBytes()
+            val currentSel = _uiState.value.selectedBookId
+            val nextSel = if (currentSel != null && books.any { it.id == currentSel }) currentSel else books.firstOrNull()?.id
+            _uiState.value = _uiState.value.copy(
+                books = books,
+                selectedBookId = nextSel,
+                settings = settings,
+                cachedWavBytes = wavBytes
+            )
+        }
+    }
+
+    fun selectBook(bookId: String) {
+        _uiState.value = _uiState.value.copy(selectedBookId = bookId)
+    }
+
+    fun clearMessage() {
+        _uiState.value = _uiState.value.copy(statusMessage = null)
+    }
+
+    fun importFromUri(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                val resolver = app.contentResolver
+                val name = queryFileName(uri) ?: "imported.epub"
+                val book = resolver.openInputStream(uri)?.use { stream ->
+                    EbookIngestor.loadBook(stream, name)
+                } ?: error("Could not open selected file")
+                val stored = app.storage.saveBook(book)
+                refreshAll()
+                _uiState.value = _uiState.value.copy(
+                    selectedBookId = stored.id,
+                    statusMessage = "Imported \"" + stored.book.title + "\" (" + stored.book.chapters.size + " chapters)"
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(statusMessage = "Import failed: " + (e.message ?: "unknown error"))
+            }
+        }
+    }
+
+    fun enqueueRender(bookId: String, chapterIndices: List<Int>? = null, force: Boolean = false, useFlex: Boolean = false) {
+        val s = app.settings.load()
+        val wm = WorkManager.getInstance(app)
+        val req = RenderBookWorker.buildRequest(
+            bookId = bookId,
+            providerId = s.providerId,
+            modelId = s.modelId,
+            voiceId = s.voiceId,
+            chapterIndices = chapterIndices,
+            force = force,
+            useFlex = useFlex
+        )
+        wm.enqueue(req)
+        _uiState.value = _uiState.value.copy(
+            renderStatus = RenderStatus(running = true, bookId = bookId, done = 0, total = chapterIndices?.size ?: 1, currentTitle = "Queued..."),
+            statusMessage = "Rendering started via " + s.providerId
+        )
+
+        viewModelScope.launch {
+            wm.getWorkInfoByIdFlow(req.id).collect { info ->
+                if (info == null) return@collect
+                when (info.state) {
+                    WorkInfo.State.RUNNING -> {
+                        val d = info.progress.getInt(RenderBookWorker.KEY_PROGRESS_DONE, 0)
+                        val t = info.progress.getInt(RenderBookWorker.KEY_PROGRESS_TOTAL, 0)
+                        val title = info.progress.getString(RenderBookWorker.KEY_PROGRESS_TITLE).orEmpty()
+                        _uiState.value = _uiState.value.copy(
+                            renderStatus = RenderStatus(true, bookId, d, t, title)
+                        )
+                        refreshAll()
+                    }
+                    WorkInfo.State.SUCCEEDED -> {
+                        _uiState.value = _uiState.value.copy(
+                            renderStatus = RenderStatus(running = false),
+                            statusMessage = "Rendering complete"
+                        )
+                        refreshAll()
+                    }
+                    WorkInfo.State.FAILED -> {
+                        val err = info.outputData.getString(RenderBookWorker.KEY_ERROR) ?: "Render failed"
+                        _uiState.value = _uiState.value.copy(
+                            renderStatus = RenderStatus(running = false),
+                            statusMessage = err
+                        )
+                        refreshAll()
+                    }
+                    WorkInfo.State.CANCELLED -> {
+                        _uiState.value = _uiState.value.copy(renderStatus = RenderStatus(running = false))
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    fun playBook(bookId: String, chapterIndex: Int? = null) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val stored = runCatching { app.storage.loadStoredBook(bookId) }.getOrNull() ?: return@launch
+            withContext(Dispatchers.Main) {
+                playerController.playBook(stored, startChapterIndex = chapterIndex)
+            }
+        }
+    }
+
+    fun previewVoice(providerId: String, modelId: String, voiceId: String) {
+        viewModelScope.launch {
+            val provider = app.registry.get(providerId) ?: return@launch
+            _uiState.value = _uiState.value.copy(isPreviewLoading = true)
+            try {
+                val clip = withContext(Dispatchers.IO) {
+                    app.previewCache.getOrSynthesize(provider, modelId, voiceId)
+                }
+                playerController.playPreviewClip(clip)
+                _uiState.value = _uiState.value.copy(
+                    isPreviewLoading = false,
+                    statusMessage = "Playing preview: " + voiceId + " (" + provider.displayName + ")"
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isPreviewLoading = false,
+                    statusMessage = "Preview failed: " + (e.message ?: "unknown error")
+                )
+            }
+        }
+    }
+
+    fun exportM4bToUri(bookId: String, targetUri: Uri) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isExporting = true)
+            try {
+                val tmp = File(app.cacheDir, "exports/" + bookId + ".m4b")
+                tmp.parentFile?.mkdirs()
+                AndroidM4bExporter.exportBookToM4b(app.storage, bookId, tmp)
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(targetUri)?.use { out ->
+                        tmp.inputStream().use { it.copyTo(out) }
+                    } ?: error("Cannot write to destination")
+                }
+                _uiState.value = _uiState.value.copy(isExporting = false, statusMessage = "Exported M4B audiobook")
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isExporting = false,
+                    statusMessage = "Export failed: " + (e.message ?: "unknown error")
+                )
+            }
+        }
+    }
+
+    fun buildShareM4bIntent(bookId: String, onReady: (Intent) -> Unit) {
+        viewModelScope.launch {
+            _uiState.value = _uiState.value.copy(isExporting = true)
+            try {
+                val outFile = File(app.cacheDir, "exports/" + bookId + ".m4b")
+                outFile.parentFile?.mkdirs()
+                AndroidM4bExporter.exportBookToM4b(app.storage, bookId, outFile)
+                val uri = FileProvider.getUriForFile(app, app.packageName + ".fileprovider", outFile)
+                val intent = Intent(Intent.ACTION_SEND).apply {
+                    type = "audio/mp4"
+                    putExtra(Intent.EXTRA_STREAM, uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                _uiState.value = _uiState.value.copy(isExporting = false)
+                onReady(Intent.createChooser(intent, "Share M4B Audiobook"))
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isExporting = false,
+                    statusMessage = "Share failed: " + (e.message ?: "unknown error")
+                )
+            }
+        }
+    }
+
+    fun updateProvider(providerId: String) {
+        app.settings.setProvider(providerId)
+        val provider = app.registry.get(providerId)
+        if (provider != null && provider.models.isNotEmpty()) {
+            app.settings.setModel(provider.models.first().id)
+        }
+        refreshAll()
+    }
+
+    fun updateModel(modelId: String) {
+        app.settings.setModel(modelId)
+        refreshAll()
+    }
+
+    fun updateVoice(voiceId: String) {
+        app.settings.setVoice(voiceId)
+        refreshAll()
+    }
+
+    fun updateBatchDefault(batch: Boolean) {
+        app.settings.setBatchDefault(batch)
+        refreshAll()
+    }
+
+    fun saveGeminiApiKey(key: String) {
+        try {
+            app.settings.setGeminiApiKey(key)
+            refreshAll()
+            _uiState.value = _uiState.value.copy(
+                statusMessage = if (key.isBlank()) "API key cleared" else "API key saved in EncryptedSharedPreferences"
+            )
+        } catch (e: Exception) {
+            _uiState.value = _uiState.value.copy(
+                statusMessage = e.message ?: "Secure key storage is unavailable"
+            )
+        }
+    }
+
+    fun clearCachedWavs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val count = app.storage.clearRenderedWavs()
+            app.previewCache.clear()
+            refreshAll()
+            _uiState.value = _uiState.value.copy(statusMessage = "Cleared " + count + " cached WAV files")
+        }
+    }
+
+    private fun queryFileName(uri: Uri): String? {
+        app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) return c.getString(0)
+        }
+        return uri.lastPathSegment
+    }
+
+    override fun onCleared() {
+        playerController.release()
+        super.onCleared()
+    }
+}

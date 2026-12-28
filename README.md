@@ -1,0 +1,59 @@
+# Cadence
+
+Standalone, on-device Android ebook-to-audiobook app (`tech.thorley.cadence`) built with Kotlin and Jetpack Compose. Import **EPUB**, **HTML**, or **TXT** ebooks directly on your phone, split them into chapters with lossless text chunking, render audio via a pluggable generative TTS backend, play them back with chapter navigation and saved position, and export a single chaptered **M4B** audiobook.
+
+## Features
+
+- **On-device ebook ingestion:** Parses EPUB (spine/TOC + embedded cover art), HTML (including full WHATWG HTML5 entity decoding and spoken-safe `<sup>`/`<sub>` handling), and plain TXT into chapters with lossless chunking.
+- **Pluggable TTS providers:**
+  - **Google Gemini TTS** (`gemini-3.8-flash-lite-tts`, `gemini-3.8-flash-tts`, `gemini-2.5-flash-preview-tts`) via your own Google AI Studio API key.
+  - **Gemini Flex (0.5×) mode:** Toggle **Batch / Flex (0.5×)** per book or as a default in Settings to send `"serviceTier": "flex"` on `models.generateContent` for half-price paid-tier synthesis (with a 15-minute read timeout); Standard mode omits `serviceTier`.
+  - **Mock / Dry-Run backend:** Deterministic local tone synthesis so you can test the full import -> render -> play -> M4B export pipeline at zero API cost.
+- **Voice preview with local cache:** Tap **Preview voice** beside the voice selector in Settings to audition a 1-sentence sample (always Standard mode for low latency); previews are cached locally by `(provider, model, voice)` so re-listening is free.
+- **Resumable background rendering:** Powered by Android **WorkManager** so per-chapter or full-book renders survive app switches and resume cleanly chunk-by-chunk without re-paying for completed chunks.
+- **Chaptered M4B export:** Pure-Kotlin AAC-in-MP4 (`M4B `) packager using Android `MediaCodec` + `MediaMuxer` with embedded Nero chapter markers (`udta/chpl`), iTunes metadata + cover art (`udta/meta/ilst`), and `moov`-before-`mdat` faststart — no bundled `ffmpeg` binary required.
+- **On-device playback:** Built on **AndroidX Media3 ExoPlayer** with chapter skipping, ±15s/30s seek, playback speed (`0.75×`–`2.0×`), and persisted per-book playback position.
+- **Adaptive foldable & phone UI:** Clean portrait phone layout plus a two-pane unfolded layout tuned for Samsung Galaxy Z Fold7.
+- **Fail-closed API key storage:** API keys are stored in Android Keystore–backed `EncryptedSharedPreferences` and never fall back to plaintext preferences.
+
+## Requirements
+
+- **JDK 17**
+- **Android SDK** (`compileSdk = 35`, `targetSdk = 35`, `minSdk = 26`, Build-Tools `35.0.0`)
+- `adb` (Android Platform-Tools) for direct USB/wireless install
+
+## Quick Start
+
+### 1. Build the debug APK
+
+```bash
+./gradlew :app:assembleDebug
+```
+
+Output APK: `app/build/outputs/apk/debug/app-debug.apk`.
+
+### 2. Install on an Android device
+
+Recommended — install directly over USB or Wireless Debugging via `adb`:
+
+```bash
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+> **Note on sideloading:** Installing an unsigned/debug APK directly from a file manager on newer Android / One UI builds can trigger an unverified-developer sideload prompt or delay. Installing via `adb install -r` bypasses that flow cleanly for local development builds.
+
+### 3. Run unit tests
+
+```bash
+./gradlew :app:testDebugUnitTest
+```
+
+Runs the full JVM test suite (EPUB/HTML/TXT parsers, chunker, cost estimator, `MockWebServer` tests for Gemini Standard vs Flex payloads, voice preview caching, `BookRenderer`, and `M4bChapterWriter` container verification).
+
+## Phase 2 Roadmap
+
+The `TtsProvider` registry is structured for additional backends without changing the ingestion, rendering, or playback pipeline:
+
+- **Self-hosted LAN OpenAI-compatible TTS** (custom base URL + optional bearer token on your local network)
+- **On-device open-weight TTS** (e.g. Kokoro-82M / Qwen3-TTS running locally with no cloud API calls)
+- **Additional BYOK cloud TTS providers** (e.g. OpenAI TTS, xAI Grok TTS, or other user-supplied API-key backends)
