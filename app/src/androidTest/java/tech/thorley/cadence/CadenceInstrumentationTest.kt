@@ -20,13 +20,13 @@ class CadenceInstrumentationTest {
     @Test
     fun launchesLibraryAndNavigatesToSettingsWithPreviewVoiceAndComingSoonSlots() {
         composeRule.onNodeWithText("Cadence").assertIsDisplayed()
-        composeRule.onNodeWithText("Import ebook").assertExists()
+        composeRule.onNodeWithText("Import ebook", useUnmergedTree = true).assertExists()
 
         composeRule.onNodeWithText("Settings").performClick()
         composeRule.onNodeWithText("TTS Provider").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_list").performScrollToNode(hasText("Preview voice"))
-        composeRule.onNodeWithText("Preview voice").assertIsDisplayed()
+        composeRule.onNodeWithText("Preview voice", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("settings_list").performScrollToNode(hasText("Phase 2 Providers"))
-        composeRule.onNodeWithText("Phase 2 Providers").assertIsDisplayed()
+        composeRule.onNodeWithText("Phase 2 Providers", useUnmergedTree = true).assertIsDisplayed()
     }
 }
