@@ -131,15 +131,17 @@ fun SettingsScreen(
                                     value = lanBaseUrlInput,
                                     onValueChange = { lanBaseUrlInput = it },
                                     label = { Text("LAN base URL (e.g. http://192.168.1.20:8880/v1)") },
-                                    singleLine = true,
+                                    singleLine = false,
+                                    maxLines = 2,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 OutlinedTextField(
                                     value = lanModelInput,
-                                    onValueChange = { lanModelInput = it },
-                                    label = { Text("Model") },
-                                    singleLine = true,
+                                    onValueChange = { lanModelInput = it.replace("\n", "").replace("\r", "") },
+                                    label = { Text("Model id (exact id from /v1/models)") },
+                                    singleLine = false,
+                                    maxLines = 3,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 Spacer(Modifier.height(6.dp))
