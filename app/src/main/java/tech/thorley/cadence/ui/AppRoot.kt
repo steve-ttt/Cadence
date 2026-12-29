@@ -96,6 +96,10 @@ fun AppRoot(
     val isExpanded = widthSizeClass != WindowWidthSizeClass.Compact
     val selectedBook = uiState.books.firstOrNull { it.id == uiState.selectedBookId }
     val playingBook = uiState.books.firstOrNull { it.id == playerState.bookId } ?: selectedBook
+    val activeProvider = viewModel.registry.get(uiState.settings.providerId)
+    val activeProviderName = activeProvider?.displayName ?: uiState.settings.providerId
+    val activeVoiceLabel = activeProvider?.voices?.firstOrNull { it.id == uiState.settings.voiceId }?.displayName
+        ?: uiState.settings.voiceId
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -174,6 +178,10 @@ fun AppRoot(
                                 book = selectedBook,
                                 coverFile = viewModel.storage.coverFile(selectedBook.id),
                                 defaultBatch = uiState.settings.batchDefault,
+                                providerId = uiState.settings.providerId,
+                                providerName = activeProviderName,
+                                selectedModelId = uiState.settings.modelId,
+                                selectedVoiceLabel = activeVoiceLabel,
                                 renderStatus = uiState.renderStatus,
                                 isExporting = uiState.isExporting,
                                 showBackButton = true,
@@ -227,6 +235,10 @@ fun AppRoot(
                             book = selectedBook,
                             coverFile = viewModel.storage.coverFile(selectedBook.id),
                             defaultBatch = uiState.settings.batchDefault,
+                            providerId = uiState.settings.providerId,
+                            providerName = activeProviderName,
+                            selectedModelId = uiState.settings.modelId,
+                            selectedVoiceLabel = activeVoiceLabel,
                             renderStatus = uiState.renderStatus,
                             isExporting = uiState.isExporting,
                             showBackButton = true,
