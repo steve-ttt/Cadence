@@ -486,7 +486,7 @@ fun SettingsScreen(
                     }
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "On-device ebook-to-audiobook converter and player. Import EPUB, HTML, or TXT books, render speech with Gemini, a self-hosted LAN TTS server, or the mock dry-run provider, and export chaptered M4B audiobooks.",
+                        text = "On-device ebook-to-audiobook converter and player. Import EPUB, HTML, or TXT books, render speech with Gemini, a self-hosted LAN TTS server, or the on-device Kokoro-82M engine, and export chaptered M4B audiobooks.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

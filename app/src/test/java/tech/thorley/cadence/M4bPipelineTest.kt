@@ -53,6 +53,15 @@ class M4bPipelineTest {
     }
 
     @Test
+    fun deletingBookRemovesItsStorageDirectory() {
+        val storage = BookStorage(tempFolder.newFolder("books"))
+        val stored = storage.saveBook(Book("To Remove", "Author", listOf(Chapter(0, "Ch 1", "Hello"))))
+        assertTrue(storage.bookDir(stored.id).exists())
+        storage.deleteBook(stored.id)
+        assertEquals(false, storage.bookDir(stored.id).exists())
+    }
+
+    @Test
     fun exportFileNameIncludesSanitizedTitleAndAuthor() {
         assertEquals("accelerando-charles-stross.m4b", BookStorage.exportFileName("Accelerando", "Charles Stross"))
         assertEquals("book-title.m4b", BookStorage.exportFileName("Book Title", ""))

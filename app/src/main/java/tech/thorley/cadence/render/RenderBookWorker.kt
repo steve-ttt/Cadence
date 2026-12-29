@@ -22,7 +22,7 @@ class RenderBookWorker(
 
     override suspend fun doWork(): Result {
         val bookId = inputData.getString(KEY_BOOK_ID) ?: return Result.failure()
-        val providerId = inputData.getString(KEY_PROVIDER_ID) ?: "mock"
+        val providerId = inputData.getString(KEY_PROVIDER_ID) ?: tech.thorley.cadence.tts.OnDeviceKokoroTtsProvider.ID
         val modelId = inputData.getString(KEY_MODEL_ID) ?: ""
         val voiceId = inputData.getString(KEY_VOICE_ID) ?: "Kore"
         val force = inputData.getBoolean(KEY_FORCE, false)

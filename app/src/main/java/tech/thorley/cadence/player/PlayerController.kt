@@ -279,6 +279,16 @@ class PlayerController(
         }
     }
 
+    fun stopAndClear() {
+        stopPreview()
+        sleepJob?.cancel()
+        withController { c ->
+            c.stop()
+            c.clearMediaItems()
+        }
+        _state.value = PlayerUiState()
+    }
+
     fun playPreviewClip(wavFile: File) {
         withController { c ->
             if (c.isPlaying) c.pause()

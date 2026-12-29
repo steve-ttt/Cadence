@@ -194,7 +194,11 @@ fun AppRoot(
                                 onRenderAll = { useFlex -> viewModel.enqueueRender(selectedBook.id, useFlex = useFlex) },
                                 onRenderChapter = { idx, force, useFlex -> viewModel.enqueueRender(selectedBook.id, listOf(idx), force, useFlex = useFlex) },
                                 onPlayChapter = { idx -> viewModel.playBook(selectedBook.id, idx) },
-                                onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title, selectedBook.book.author) }
+                                onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title, selectedBook.book.author) },
+                                onDeleteBook = {
+                                    viewModel.deleteBook(selectedBook.id)
+                                    showingDetail = false
+                                }
                             )
                         } else {
                             LibraryScreen(
@@ -254,7 +258,11 @@ fun AppRoot(
                                 viewModel.playBook(selectedBook.id, idx)
                                 currentTab = TopTab.PLAYING
                             },
-                            onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title, selectedBook.book.author) }
+                            onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title, selectedBook.book.author) },
+                            onDeleteBook = {
+                                viewModel.deleteBook(selectedBook.id)
+                                showingDetail = false
+                            }
                         )
                     }
                     currentTab == TopTab.LIBRARY -> {

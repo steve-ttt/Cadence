@@ -107,6 +107,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.value = _uiState.value.copy(selectedBookId = bookId)
     }
 
+    fun deleteBook(bookId: String) {
+        val title = _uiState.value.books.firstOrNull { it.id == bookId }?.book?.title ?: bookId
+        WorkManager.getInstance(app).cancelAllWorkByTag("render_$bookId")
+        if (playerController.state.value.bookId == bookId) {
+            playerController.stopAndClear()
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching { app.storage.deleteBook(bookId) }
+            refreshStateNow()
+            val status = _uiState.value.renderStatus
+            _uiState.value = _uiState.value.copy(
+                renderStatus = if (status.bookId == bookId) RenderStatus() else status,
+                statusMessage = "Removed \"$title\""
+            )
+        }
+    }
+
     fun clearMessage() {
         _uiState.value = _uiState.value.copy(statusMessage = null)
     }

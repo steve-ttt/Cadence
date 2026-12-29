@@ -61,8 +61,7 @@ class TtsProviderRegistry(
                     configProvider = lanConfigProvider,
                     cachedVoicesProvider = lanVoicesProvider
                 ),
-                onDeviceProvider.id to onDeviceProvider,
-                MockTtsProvider.ID to MockTtsProvider()
+                onDeviceProvider.id to onDeviceProvider
             )
             return TtsProviderRegistry(map, Phase2Providers.descriptors)
         }
