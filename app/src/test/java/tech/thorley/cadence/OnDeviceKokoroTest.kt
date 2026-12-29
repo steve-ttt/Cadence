@@ -65,6 +65,16 @@ class OnDeviceKokoroTest {
     }
 
     @Test
+    fun downloadClientUsesGithubCertificatePins() {
+        val pinner = KokoroModelManager.certificatePinner()
+        val pins = pinner.toString()
+        assertTrue(pins.contains("github.com"))
+        assertTrue(pins.contains("release-assets.githubusercontent.com"))
+        assertTrue(pins.contains("objects.githubusercontent.com"))
+        assertTrue(pins.contains("sha256/"))
+    }
+
+    @Test
     fun modelInstallCheckRequiresAllFiles() {
         val dir = tempFolder.newFolder("model")
         assertFalse(KokoroModelManager.isInstalled(dir))

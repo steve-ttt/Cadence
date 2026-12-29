@@ -1,6 +1,7 @@
 package tech.thorley.cadence.tts
 
 import android.content.Context
+import okhttp3.CertificatePinner
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream
@@ -19,6 +20,18 @@ object KokoroModelManager {
     const val EXPECTED_ARCHIVE_SIZE = 132_371_493L
     const val EXPECTED_ARCHIVE_SHA256 = "986f8279096a8feeba7debbb229c9d878cb52caed46ad53279b2a0557bf121d7"
     const val MODEL_FILE_NAME = "model.int8.onnx"
+
+    // Let's Encrypt root CA SPKI pins used by GitHub's TLS chain. Pinning the long-lived root
+    // keys keeps downloads secure while surviving GitHub's frequent leaf/intermediate rotations;
+    // the downloaded archive is additionally verified against EXPECTED_ARCHIVE_SHA256.
+    private const val ISRG_ROOT_X1_PIN = "sha256/C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M="
+    private const val ISRG_ROOT_X2_PIN = "sha256/diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI="
+
+    fun certificatePinner(): CertificatePinner = CertificatePinner.Builder()
+        .add("github.com", ISRG_ROOT_X1_PIN, ISRG_ROOT_X2_PIN)
+        .add("release-assets.githubusercontent.com", ISRG_ROOT_X1_PIN, ISRG_ROOT_X2_PIN)
+        .add("objects.githubusercontent.com", ISRG_ROOT_X1_PIN, ISRG_ROOT_X2_PIN)
+        .build()
 
     private val REQUIRED_FILES = listOf(
         MODEL_FILE_NAME,
@@ -55,6 +68,7 @@ object KokoroModelManager {
         onProgress: (Int?) -> Unit = {}
     ): File {
         val client = OkHttpClient.Builder()
+            .certificatePinner(certificatePinner())
             .connectTimeout(30, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.MINUTES)
             .build()
