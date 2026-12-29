@@ -39,9 +39,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import tech.thorley.cadence.BuildConfig
 import tech.thorley.cadence.data.AppSettings
 import tech.thorley.cadence.tts.TtsProviderRegistry
 import tech.thorley.cadence.ui.theme.OkGreen
@@ -53,23 +55,30 @@ import tech.thorley.cadence.ui.theme.WarnContainer
 fun SettingsScreen(
     settings: AppSettings,
     registry: TtsProviderRegistry,
-    cachedWavBytes: Long,
+    cachedAudioBytes: Long,
     isPreviewLoading: Boolean,
     isPreviewPlaying: Boolean,
+    isLanLoading: Boolean,
     onSelectProvider: (String) -> Unit,
     onSelectModel: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
     onPreviewVoice: (String, String, String) -> Unit,
     onSaveApiKey: (String) -> Unit,
+    onSaveLanConfig: (String, String?, String) -> Unit,
+    onRefreshLanVoices: (String, String?, String?) -> Unit,
     onToggleBatchDefault: (Boolean) -> Unit,
-    onClearWavs: () -> Unit
+    onClearAudio: () -> Unit
 ) {
     var apiKeyInput by remember { mutableStateOf("") }
-    val descriptors = remember(registry) { registry.descriptors() }
-    val activeProvider = remember(settings.providerId, registry) { registry.get(settings.providerId) }
+    var lanBaseUrlInput by remember(settings.lanBaseUrl) { mutableStateOf(settings.lanBaseUrl) }
+    var lanModelInput by remember(settings.lanModelId) { mutableStateOf(settings.lanModelId) }
+    var lanTokenInput by remember { mutableStateOf("") }
+    val descriptors = registry.descriptors()
+    val activeProvider = registry.get(settings.providerId)
+    val isLan = settings.providerId == tech.thorley.cadence.tts.OpenAiCompatibleLanTtsProvider.ID
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().testTag("settings_list"),
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -109,8 +118,71 @@ fun SettingsScreen(
 
                         if (selected && activeProvider != null) {
                             Spacer(Modifier.height(10.dp))
-                            // Models
-                            if (activeProvider.models.isNotEmpty()) {
+                            if (isLan) {
+                                OutlinedTextField(
+                                    value = lanBaseUrlInput,
+                                    onValueChange = { lanBaseUrlInput = it },
+                                    label = { Text("LAN base URL (e.g. http://192.168.1.20:8880/v1)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = lanModelInput,
+                                    onValueChange = { lanModelInput = it },
+                                    label = { Text("Model") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedTextField(
+                                    value = lanTokenInput,
+                                    onValueChange = { lanTokenInput = it },
+                                    label = {
+                                        Text(
+                                            if (settings.hasLanToken) "Replace bearer token (optional)"
+                                            else "Bearer token (optional)"
+                                        )
+                                    },
+                                    visualTransformation = PasswordVisualTransformation(),
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = {
+                                            onSaveLanConfig(lanBaseUrlInput, lanTokenInput.takeIf { it.isNotBlank() }, lanModelInput)
+                                            lanTokenInput = ""
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text("Save LAN settings") }
+                                    OutlinedButton(
+                                        onClick = {
+                                            onRefreshLanVoices(
+                                                lanBaseUrlInput,
+                                                lanTokenInput.takeIf { it.isNotBlank() },
+                                                lanModelInput
+                                            )
+                                            lanTokenInput = ""
+                                        },
+                                        enabled = !isLanLoading,
+                                        modifier = Modifier.weight(1f)
+                                    ) { Text(if (isLanLoading) "Fetching..." else "Test & fetch voices") }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = when {
+                                        !settings.isSecureStorageAvailable && settings.hasLanToken ->
+                                            "Secure Keystore unavailable; saved token cannot be read"
+                                        settings.hasLanToken -> "Bearer token stored in EncryptedSharedPreferences"
+                                        else -> "No bearer token saved (optional)"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            } else if (activeProvider.models.isNotEmpty()) {
+                                // Models
                                 Text("Model", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Spacer(Modifier.height(4.dp))
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -132,7 +204,18 @@ fun SettingsScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Text("Voice", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    Column {
+                                        Text("Voice", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        if (isLan) {
+                                            val voiceCount = settings.lanVoices.size
+                                            Text(
+                                                text = if (voiceCount > 0) "$voiceCount voices from server"
+                                                else "Showing defaults — fetch voices from your server",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        }
+                                    }
                                     OutlinedButton(
                                         onClick = { onPreviewVoice(desc.id, settings.modelId, settings.voiceId) },
                                         enabled = !isPreviewLoading,
@@ -155,7 +238,13 @@ fun SettingsScreen(
                                         FilterChip(
                                             selected = settings.voiceId == v.id,
                                             onClick = { onSelectVoice(v.id) },
-                                            label = { Text(v.displayName) }
+                                            label = {
+                                                Text(
+                                                    if (isLan && v.tone.isNotBlank()) v.displayName + " (" + v.tone + ")"
+                                                    else v.displayName,
+                                                    maxLines = 1
+                                                )
+                                            }
                                         )
                                     }
                                 }
@@ -274,19 +363,62 @@ fun SettingsScreen(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Cached chapter WAVs", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                        val mb = cachedWavBytes / (1024.0 * 1024.0)
+                        Text("Rendered audio cache", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                        val mb = cachedAudioBytes / (1024.0 * 1024.0)
                         Text(
-                            text = "%.1f MB on device (M4B exports are unaffected)".format(mb),
+                            text = "%.1f MB on device (chapter/book M4B; M4B exports are unaffected)".format(mb),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    OutlinedButton(onClick = onClearWavs) {
+                    OutlinedButton(onClick = onClearAudio) {
                         Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text("Clear")
                     }
+                }
+            }
+        }
+
+        // About section
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text("About", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Cadence",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Version " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "On-device ebook-to-audiobook converter and player. Import EPUB, HTML, or TXT books, render speech with Gemini, a self-hosted LAN TTS server, or the mock dry-run provider, and export chaptered M4B audiobooks.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Your library and playback progress stay on this device. API keys and LAN tokens are stored using Android Keystore-backed EncryptedSharedPreferences.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }

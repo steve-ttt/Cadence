@@ -44,6 +44,7 @@ import androidx.compose.ui.unit.dp
 import tech.thorley.cadence.data.ChapterStatus
 import tech.thorley.cadence.data.StoredBook
 import tech.thorley.cadence.estimate.CostEstimator
+import tech.thorley.cadence.tts.GeminiTtsProvider
 import tech.thorley.cadence.ui.theme.OkGreen
 import tech.thorley.cadence.ui.theme.OkGreenContainer
 import java.io.File
@@ -54,6 +55,10 @@ fun BookDetailScreen(
     book: StoredBook,
     coverFile: File?,
     defaultBatch: Boolean,
+    providerId: String,
+    providerName: String,
+    selectedModelId: String,
+    selectedVoiceLabel: String,
     renderStatus: RenderStatus,
     isExporting: Boolean,
     showBackButton: Boolean,
@@ -63,8 +68,10 @@ fun BookDetailScreen(
     onPlayChapter: (Int) -> Unit,
     onExportM4b: () -> Unit
 ) {
+    val isGemini = providerId == GeminiTtsProvider.ID
     var selectedModel by remember { mutableStateOf("gemini-3.8-flash-tts") }
     var batchMode by remember(defaultBatch) { mutableStateOf(defaultBatch) }
+    val effectiveBatch = if (isGemini) batchMode else false
 
     val est2026 = remember(book.id, batchMode) {
         CostEstimator.estimateText(book.manifest.totalChars, on = LocalDate.of(2026, 12, 28), batch = batchMode)
@@ -108,7 +115,7 @@ fun BookDetailScreen(
             }
         }
 
-        // Cost Estimate Card
+        // Cost Estimate (Gemini) or Selected Provider card
         item {
             Card(
                 shape = RoundedCornerShape(16.dp),
@@ -116,58 +123,74 @@ fun BookDetailScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text("Gemini TTS Cost Estimate", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                        val labels = listOf(
-                            "gemini-3.8-flash-lite-tts" to "3.8 Lite",
-                            "gemini-3.8-flash-tts" to "3.8 Flash",
-                            "gemini-2.5-flash-preview-tts" to "2.5 Flash"
+                    if (isGemini) {
+                        Text("Gemini TTS Cost Estimate", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                            val labels = listOf(
+                                "gemini-3.8-flash-lite-tts" to "3.8 Lite",
+                                "gemini-3.8-flash-tts" to "3.8 Flash",
+                                "gemini-2.5-flash-preview-tts" to "2.5 Flash"
+                            )
+                            for ((id, label) in labels) {
+                                FilterChip(
+                                    selected = selectedModel == id,
+                                    onClick = { selectedModel = id },
+                                    label = { Text(label, maxLines = 1) }
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("Batch / Flex (0.5×)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text("Half-price asynchronous Gemini tier", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(checked = batchMode, onCheckedChange = { batchMode = it })
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Column {
+                                Text("Through Dec 31, 2026", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = "$%.2f".format(est2026.costUsd[selectedModel] ?: 0.0),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text("From Jan 1, 2027", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    text = "$%.2f".format(est2027.costUsd[selectedModel] ?: 0.0),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    } else {
+                        Text("Selected TTS", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(8.dp))
+                        SelectedTtsRow("Provider", providerName)
+                        Spacer(Modifier.height(6.dp))
+                        SelectedTtsRow("Model", selectedModelId.ifBlank { "default" })
+                        Spacer(Modifier.height(6.dp))
+                        SelectedTtsRow("Voice", selectedVoiceLabel.ifBlank { "default" })
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = "Estimated ~" + CostEstimator.formatDurationShort(est2026.durationSeconds) + " of audio, no Gemini cost estimate applies.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        for ((id, label) in labels) {
-                            FilterChip(
-                                selected = selectedModel == id,
-                                onClick = { selectedModel = id },
-                                label = { Text(label, maxLines = 1) }
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Batch / Flex (0.5×)", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
-                            Text("Half-price asynchronous Gemini tier", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Switch(checked = batchMode, onCheckedChange = { batchMode = it })
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text("Through Dec 31, 2026", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                text = "$%.2f".format(est2026.costUsd[selectedModel] ?: 0.0),
-                                style = MaterialTheme.typography.titleLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text("From Jan 1, 2027", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(
-                                text = "$%.2f".format(est2027.costUsd[selectedModel] ?: 0.0),
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
                     }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                         Button(
-                            onClick = { onRenderAll(batchMode) },
+                            onClick = { onRenderAll(effectiveBatch) },
                             enabled = !renderStatus.running,
                             modifier = Modifier.weight(1f)
                         ) {
@@ -208,12 +231,36 @@ fun BookDetailScreen(
             ChapterRow(
                 chapter = ch,
                 modelId = selectedModel,
-                batchMode = batchMode,
+                batchMode = effectiveBatch,
+                showCost = isGemini,
                 isRendering = renderStatus.running,
                 onPlay = { onPlayChapter(ch.index) },
-                onRender = { onRenderChapter(ch.index, ch.rendered, batchMode) }
+                onRender = { onRenderChapter(ch.index, ch.rendered, effectiveBatch) }
             )
         }
+    }
+}
+
+@Composable
+private fun SelectedTtsRow(label: String, value: String) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.width(12.dp))
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.Medium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
@@ -222,6 +269,7 @@ private fun ChapterRow(
     chapter: ChapterStatus,
     modelId: String,
     batchMode: Boolean,
+    showCost: Boolean,
     isRendering: Boolean,
     onPlay: () -> Unit,
     onRender: () -> Unit
@@ -261,7 +309,11 @@ private fun ChapterRow(
                         }
                     } else {
                         Text(
-                            text = "~" + CostEstimator.formatDuration(chEst.durationSeconds) + " • $%.2f".format(chEst.costUsd[modelId] ?: 0.0),
+                            text = if (showCost) {
+                                "~" + CostEstimator.formatDuration(chEst.durationSeconds) + " • $%.2f".format(chEst.costUsd[modelId] ?: 0.0)
+                            } else {
+                                "~" + CostEstimator.formatDuration(chEst.durationSeconds)
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

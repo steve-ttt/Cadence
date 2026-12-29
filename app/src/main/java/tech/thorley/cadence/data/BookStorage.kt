@@ -3,7 +3,6 @@ package tech.thorley.cadence.data
 import tech.thorley.cadence.ingest.Book
 import tech.thorley.cadence.ingest.Chapter
 import tech.thorley.cadence.ingest.CoverImage
-import tech.thorley.cadence.tts.WavAudio
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -50,15 +49,32 @@ data class StoredBook(
     val progress: PlaybackProgress
 )
 
-class BookStorage(private val booksRoot: File) {
+class BookStorage(
+    private val booksRoot: File,
+    private val durationInspector: (File) -> Double = { 0.0 }
+) {
     init {
         booksRoot.mkdirs()
     }
 
     fun bookDir(bookId: String): File = File(booksRoot, bookId)
 
+    fun bookDirs(): List<File> =
+        booksRoot.listFiles()?.filter { it.isDirectory && File(it, "book.json").exists() }.orEmpty()
+
     fun chapterAudioFile(bookId: String, chapterIndex: Int): File =
         File(bookDir(bookId), audioName(chapterIndex))
+
+    fun playableChapterFile(bookId: String, chapterIndex: Int): File? {
+        val m4b = chapterAudioFile(bookId, chapterIndex)
+        if (m4b.isFile && m4b.length() > 0L) return m4b
+        val legacy = File(bookDir(bookId), legacyAudioName(chapterIndex))
+        if (legacy.isFile && legacy.length() > 0L) return legacy
+        return null
+    }
+
+    fun bookAudioFile(bookId: String): File =
+        File(bookDir(bookId), BOOK_AUDIO_NAME)
 
     fun coverFile(bookId: String): File? {
         val dir = bookDir(bookId)
@@ -216,13 +232,20 @@ class BookStorage(private val booksRoot: File) {
         freshIndices: Set<Int> = emptySet(),
         providerId: String? = null,
         modelId: String? = null,
-        voiceId: String? = null
+        voiceId: String? = null,
+        durations: Map<Int, Double> = emptyMap()
     ): BookManifest {
         val prevMap = previous?.chapters?.associateBy { it.index }.orEmpty()
         val chapters = book.chapters.map { ch ->
             val audioFile = chapterAudioFile(bookId, ch.index)
-            val rendered = audioFile.exists() && audioFile.length() > 44
-            val dur = if (rendered) WavAudio.durationSeconds(audioFile) else 0.0
+            val rendered = audioFile.exists() && audioFile.length() > 0L
+            val dur = when {
+                !rendered -> 0.0
+                durations.containsKey(ch.index) -> durations.getValue(ch.index)
+                ch.index in freshIndices -> durationInspector(audioFile)
+                else -> prevMap[ch.index]?.takeIf { it.rendered && it.durationSeconds > 0.0 }?.durationSeconds
+                    ?: durationInspector(audioFile)
+            }
             val prov = when {
                 !rendered -> null
                 ch.index in freshIndices -> providerId
@@ -282,29 +305,39 @@ class BookStorage(private val booksRoot: File) {
         writeAtomic(File(dir, "progress.json"), j.toString())
     }
 
-    fun clearRenderedWavs(bookId: String? = null): Int {
+    fun clearRenderedAudio(bookId: String? = null): Int {
         var deleted = 0
         val targets = if (bookId != null) listOf(bookDir(bookId)) else booksRoot.listFiles()?.toList().orEmpty()
         for (dir in targets) {
             if (!dir.isDirectory) continue
-            dir.listFiles()?.filter { it.name.startsWith("chapter-") && it.name.endsWith(".wav") }?.forEach {
+            dir.listFiles()?.filter {
+                it.isFile && ((it.name.startsWith("chapter-") && (it.name.endsWith(".m4b") || it.name.endsWith(".wav"))) ||
+                    it.name == BOOK_AUDIO_NAME)
+            }?.forEach {
                 if (it.delete()) deleted++
+            }
+            val chunkRoot = File(dir, "chunks")
+            if (chunkRoot.exists()) {
+                val chunks = chunkRoot.walkTopDown().filter { it.isFile }.toList()
+                deleted += chunks.count { it.delete() }
+                chunkRoot.deleteRecursively()
             }
             if (File(dir, "book.json").exists()) {
                 runCatching {
                     val stored = loadStoredBook(dir.name)
-                    rebuildManifest(dir.name, stored.book, stored.manifest.coverMimeType)
+                    rebuildManifest(dir.name, stored.book, stored.manifest.coverMimeType, previous = stored.manifest)
                 }
             }
         }
         return deleted
     }
 
-    fun totalWavBytes(): Long {
+    fun totalAudioBytes(): Long {
         var total = 0L
         booksRoot.listFiles()?.forEach { dir ->
             if (dir.isDirectory) {
-                dir.listFiles()?.filter { it.name.endsWith(".wav") }?.forEach { total += it.length() }
+                dir.walkTopDown().filter { it.isFile && (it.name.endsWith(".m4b") || it.name.endsWith(".wav")) }
+                    .forEach { total += it.length() }
             }
         }
         return total
@@ -324,7 +357,23 @@ class BookStorage(private val booksRoot: File) {
     }
 
     companion object {
-        fun audioName(index: Int): String = "chapter-%03d.wav".format(index + 1)
+        const val BOOK_AUDIO_NAME = "book.m4b"
+
+        fun audioName(index: Int): String = "chapter-%03d.m4b".format(index + 1)
+
+        fun legacyAudioName(index: Int): String = "chapter-%03d.wav".format(index + 1)
+
+        /** User-facing M4B filename: title-author.m4b (sanitized, lowercase, bounded length). */
+        fun exportFileName(title: String, author: String): String {
+            fun clean(value: String, max: Int): String = value.lowercase()
+                .replace(Regex("""[^a-z0-9]+"""), "-")
+                .trim('-')
+                .take(max)
+                .trim('-')
+            val parts = listOf(clean(title, 60), clean(author, 40)).filter { it.isNotEmpty() }
+            val base = parts.joinToString("-").ifEmpty { "audiobook" }
+            return "$base.m4b"
+        }
 
         fun slugify(title: String): String {
             val base = title.lowercase()

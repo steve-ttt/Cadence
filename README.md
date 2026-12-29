@@ -24,11 +24,13 @@ Standalone, on-device Android ebook-to-audiobook app (`tech.thorley.cadence`) bu
 - **Pluggable TTS providers:**
   - **Google Gemini TTS** (`gemini-3.8-flash-lite-tts`, `gemini-3.8-flash-tts`, `gemini-2.5-flash-preview-tts`) via your own Google AI Studio API key.
   - **Gemini Flex (0.5×) mode:** Toggle **Batch / Flex (0.5×)** per book or as a default in Settings to send `"serviceTier": "flex"` on `models.generateContent` for half-price paid-tier synthesis (with a 15-minute read timeout); Standard mode omits `serviceTier`.
+  - **Self-hosted LAN (OpenAI-compatible):** Point at a local Kokoro, Piper, or other OpenAI-compatible TTS server (`/v1/audio/speech`), with optional bearer token (stored encrypted) and live voice-list discovery from `/v1/audio/voices`. WAV responses are encoded to compact M4B chunks immediately.
   - **Mock / Dry-Run backend:** Deterministic local tone synthesis so you can test the full import -> render -> play -> M4B export pipeline at zero API cost.
 - **Voice preview with local cache:** Tap **Preview voice** beside the voice selector in Settings to audition a 1-sentence sample (always Standard mode for low latency); previews are cached locally by `(provider, model, voice)` so re-listening is free.
 - **Resumable background rendering:** Powered by Android **WorkManager** so per-chapter or full-book renders survive app switches and resume cleanly chunk-by-chunk without re-paying for completed chunks.
-- **Chaptered M4B export:** Pure-Kotlin AAC-in-MP4 (`M4B `) packager using Android `MediaCodec` + `MediaMuxer` with embedded Nero chapter markers (`udta/chpl`), iTunes metadata + cover art (`udta/meta/ilst`), and `moov`-before-`mdat` faststart — no bundled `ffmpeg` binary required.
-- **On-device playback:** Built on **AndroidX Media3 ExoPlayer** with chapter skipping, ±15s/30s seek, playback speed (`0.75×`–`2.0×`), and persisted per-book playback position.
+- **Compact M4B chunk storage:** Each synthesized chunk is immediately encoded to a small AAC/M4B segment (no persistent WAVs); completed chapters are stream-copy remuxed into chapter M4Bs, and once all chapters finish the chapter M4Bs are stream-copy assembled into a single chaptered `book.m4b`. Legacy chapter WAVs migrate automatically. WorkManager resume/force semantics are preserved at the chunk level.
+- **Chaptered M4B export:** Stream-copy assembly with embedded Nero chapter markers (`udta/chpl`), iTunes metadata + cover art (`udta/meta/ilst`), and `moov`-before-`mdat` faststart — no bundled `ffmpeg` binary required.
+- **On-device playback:** Built on **AndroidX Media3 ExoPlayer** with chapter skipping, ±15s/30s seek, playback speed (`0.75×`–`2.0×`), and persisted per-book playback position. Playback runs in a `MediaSessionService` with a media notification, lock-screen controls, Bluetooth AVRCP play/pause/next/previous, audio focus handling, and an ExoPlayer local wake mode so background playback survives screen-off/Doze.
 - **Adaptive foldable & phone UI:** Clean portrait phone layout plus a two-pane unfolded layout tuned for Samsung Galaxy Z Fold7.
 - **Fail-closed API key storage:** API keys are stored in Android Keystore–backed `EncryptedSharedPreferences` and never fall back to plaintext preferences.
 
@@ -64,12 +66,33 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 ./gradlew :app:testDebugUnitTest
 ```
 
-Runs the full JVM test suite (EPUB/HTML/TXT parsers, chunker, cost estimator, `MockWebServer` tests for Gemini Standard vs Flex payloads, voice preview caching, `BookRenderer`, and `M4bChapterWriter` container verification).
+Runs the JVM test suite (EPUB/HTML/TXT parsers, chunker, cost estimator, `MockWebServer` tests for Gemini Standard vs Flex payloads and LAN `/v1/audio/speech` + voice discovery, voice preview caching, `BookRenderer` M4B chunk pipeline, legacy WAV migration, and `M4bChapterWriter` container verification).
+
+### 4. Lint, build, and instrumented tests
+
+```bash
+./gradlew :app:lintDebug :app:assembleDebug
+./gradlew :app:connectedDebugAndroidTest   # requires a device/emulator
+```
+
+GitHub Actions (`/.github/workflows/ci.yml`) runs JVM unit tests, debug build + lint, and API 35 emulator instrumentation tests (including the real `MediaCodec`/`MediaMuxer` M4B pipeline) on pushes to `main`, pull requests, and manual dispatch.
+
+### LAN TTS server example
+
+For Kokoro-FastAPI (or any OpenAI-compatible server exposing `/v1/audio/speech` and `/v1/audio/voices`):
+
+```text
+Base URL: http://192.168.1.20:8880/v1
+Model:    kokoro
+Voice:    af_heart   (or Tap "Test & fetch voices" to load the server's list)
+```
+
+The LAN server must return WAV audio (`response_format=wav`). The app requests WAV chunks and encodes them to M4B internally.
 
 ## Phase 2 Roadmap
 
 The `TtsProvider` registry is structured for additional backends without changing the ingestion, rendering, or playback pipeline:
 
-- **Self-hosted LAN OpenAI-compatible TTS** (custom base URL + optional bearer token on your local network)
+- ~~**Self-hosted LAN OpenAI-compatible TTS**~~ — implemented (custom base URL, optional encrypted bearer token, live voice-list discovery)
 - **On-device open-weight TTS** (e.g. Kokoro-82M / Qwen3-TTS running locally with no cloud API calls)
 - **Additional BYOK cloud TTS providers** (e.g. OpenAI TTS, xAI Grok TTS, or other user-supplied API-key backends)

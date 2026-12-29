@@ -102,7 +102,8 @@ class TtsAndPreviewTest {
         val all = registry.descriptors()
         assertTrue(all.any { it.id == "gemini-tts" && !it.comingSoon })
         assertTrue(all.any { it.id == "mock" && !it.comingSoon })
-        assertTrue(all.count { it.comingSoon } >= 3)
+        assertTrue(all.any { it.id == "lan-openai-compat" && !it.comingSoon })
+        assertTrue(all.count { it.comingSoon } >= 2)
     }
     private fun geminiFlexRequest(useFlex: Boolean?) = runBlocking {
         val server = MockWebServer()
@@ -170,7 +171,7 @@ class TtsAndPreviewTest {
                 return mock.synthesize(text, model, voice, useFlex)
             }
         }
-        val renderer = tech.thorley.cadence.render.BookRenderer(storage)
+        val renderer = tech.thorley.cadence.render.BookRenderer(storage, TestAudioCodec())
         renderer.render(stored.id, recording, model = "mock-v1", voice = "Kore", chapterIndices = listOf(0), useFlex = true)
         renderer.render(stored.id, recording, model = "mock-v1", voice = "Kore", chapterIndices = listOf(1))
         assertEquals(listOf(true, false), modes)

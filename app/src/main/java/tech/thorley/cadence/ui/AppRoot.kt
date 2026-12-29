@@ -1,7 +1,11 @@
 package tech.thorley.cadence.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -56,6 +60,18 @@ fun AppRoot(
         }
     }
 
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(playerState.isPlaying) {
+        if (playerState.isPlaying &&
+            Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -72,15 +88,18 @@ fun AppRoot(
         pendingExportBookId = null
     }
 
-    fun launchExport(bookId: String, title: String) {
+    fun launchExport(bookId: String, title: String, author: String) {
         pendingExportBookId = bookId
-        val safeName = title.lowercase().replace(Regex("""[^a-z0-9]+"""), "-").trim('-').ifEmpty { "audiobook" }
-        exportLauncher.launch("$safeName.m4b")
+        exportLauncher.launch(tech.thorley.cadence.data.BookStorage.exportFileName(title, author))
     }
 
     val isExpanded = widthSizeClass != WindowWidthSizeClass.Compact
     val selectedBook = uiState.books.firstOrNull { it.id == uiState.selectedBookId }
     val playingBook = uiState.books.firstOrNull { it.id == playerState.bookId } ?: selectedBook
+    val activeProvider = viewModel.registry.get(uiState.settings.providerId)
+    val activeProviderName = activeProvider?.displayName ?: uiState.settings.providerId
+    val activeVoiceLabel = activeProvider?.voices?.firstOrNull { it.id == uiState.settings.voiceId }?.displayName
+        ?: uiState.settings.voiceId
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -137,16 +156,19 @@ fun AppRoot(
                     SettingsScreen(
                         settings = uiState.settings,
                         registry = viewModel.registry,
-                        cachedWavBytes = uiState.cachedWavBytes,
+                        cachedAudioBytes = uiState.cachedAudioBytes,
                         isPreviewLoading = uiState.isPreviewLoading,
                         isPreviewPlaying = playerState.isPreviewPlaying,
+                        isLanLoading = uiState.isLanLoading,
                         onSelectProvider = viewModel::updateProvider,
                         onSelectModel = viewModel::updateModel,
                         onSelectVoice = viewModel::updateVoice,
                         onPreviewVoice = viewModel::previewVoice,
                         onSaveApiKey = viewModel::saveGeminiApiKey,
+                        onSaveLanConfig = { baseUrl, token, model -> viewModel.saveLanConfig(baseUrl, token, model) },
+                        onRefreshLanVoices = { baseUrl, token, model -> viewModel.refreshLanVoices(baseUrl, token, model) },
                         onToggleBatchDefault = viewModel::updateBatchDefault,
-                        onClearWavs = viewModel::clearCachedWavs
+                        onClearAudio = viewModel::clearCachedAudio
                     )
                 } else {
                     // Left pane: Book Detail (or Library if no book selected or back pressed)
@@ -156,6 +178,10 @@ fun AppRoot(
                                 book = selectedBook,
                                 coverFile = viewModel.storage.coverFile(selectedBook.id),
                                 defaultBatch = uiState.settings.batchDefault,
+                                providerId = uiState.settings.providerId,
+                                providerName = activeProviderName,
+                                selectedModelId = uiState.settings.modelId,
+                                selectedVoiceLabel = activeVoiceLabel,
                                 renderStatus = uiState.renderStatus,
                                 isExporting = uiState.isExporting,
                                 showBackButton = true,
@@ -163,7 +189,7 @@ fun AppRoot(
                                 onRenderAll = { useFlex -> viewModel.enqueueRender(selectedBook.id, useFlex = useFlex) },
                                 onRenderChapter = { idx, force, useFlex -> viewModel.enqueueRender(selectedBook.id, listOf(idx), force, useFlex = useFlex) },
                                 onPlayChapter = { idx -> viewModel.playBook(selectedBook.id, idx) },
-                                onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title) }
+                                onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title, selectedBook.book.author) }
                             )
                         } else {
                             LibraryScreen(
@@ -194,7 +220,7 @@ fun AppRoot(
                             onSelectChapter = viewModel.playerController::selectChapter,
                             onSetSpeed = viewModel.playerController::setSpeed,
                             onSetSleepTimer = viewModel.playerController::setSleepTimer,
-                            onExportM4b = { playingBook?.let { launchExport(it.id, it.book.title) } },
+                            onExportM4b = { playingBook?.let { launchExport(it.id, it.book.title, it.book.author) } },
                             onShareM4b = { playingBook?.let { viewModel.buildShareM4bIntent(it.id) { intent -> context.startActivity(intent) } } }
                         )
                     }
@@ -209,6 +235,10 @@ fun AppRoot(
                             book = selectedBook,
                             coverFile = viewModel.storage.coverFile(selectedBook.id),
                             defaultBatch = uiState.settings.batchDefault,
+                            providerId = uiState.settings.providerId,
+                            providerName = activeProviderName,
+                            selectedModelId = uiState.settings.modelId,
+                            selectedVoiceLabel = activeVoiceLabel,
                             renderStatus = uiState.renderStatus,
                             isExporting = uiState.isExporting,
                             showBackButton = true,
@@ -219,7 +249,7 @@ fun AppRoot(
                                 viewModel.playBook(selectedBook.id, idx)
                                 currentTab = TopTab.PLAYING
                             },
-                            onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title) }
+                            onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title, selectedBook.book.author) }
                         )
                     }
                     currentTab == TopTab.LIBRARY -> {
@@ -251,7 +281,7 @@ fun AppRoot(
                             onSelectChapter = viewModel.playerController::selectChapter,
                             onSetSpeed = viewModel.playerController::setSpeed,
                             onSetSleepTimer = viewModel.playerController::setSleepTimer,
-                            onExportM4b = { playingBook?.let { launchExport(it.id, it.book.title) } },
+                            onExportM4b = { playingBook?.let { launchExport(it.id, it.book.title, it.book.author) } },
                             onShareM4b = { playingBook?.let { viewModel.buildShareM4bIntent(it.id) { intent -> context.startActivity(intent) } } }
                         )
                     }
@@ -259,16 +289,19 @@ fun AppRoot(
                         SettingsScreen(
                             settings = uiState.settings,
                             registry = viewModel.registry,
-                            cachedWavBytes = uiState.cachedWavBytes,
+                            cachedAudioBytes = uiState.cachedAudioBytes,
                             isPreviewLoading = uiState.isPreviewLoading,
                             isPreviewPlaying = playerState.isPreviewPlaying,
+                            isLanLoading = uiState.isLanLoading,
                             onSelectProvider = viewModel::updateProvider,
                             onSelectModel = viewModel::updateModel,
                             onSelectVoice = viewModel::updateVoice,
                             onPreviewVoice = viewModel::previewVoice,
                             onSaveApiKey = viewModel::saveGeminiApiKey,
+                            onSaveLanConfig = { baseUrl, token, model -> viewModel.saveLanConfig(baseUrl, token, model) },
+                            onRefreshLanVoices = { baseUrl, token, model -> viewModel.refreshLanVoices(baseUrl, token, model) },
                             onToggleBatchDefault = viewModel::updateBatchDefault,
-                            onClearWavs = viewModel::clearCachedWavs
+                            onClearAudio = viewModel::clearCachedAudio
                         )
                     }
                 }

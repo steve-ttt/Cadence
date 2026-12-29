@@ -4,13 +4,22 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
+import org.json.JSONArray
+import org.json.JSONObject
 import tech.thorley.cadence.tts.GeminiTtsProvider
+import tech.thorley.cadence.tts.LanTtsConfig
 import tech.thorley.cadence.tts.MockTtsProvider
+import tech.thorley.cadence.tts.OpenAiCompatibleLanTtsProvider
+import tech.thorley.cadence.tts.VoiceInfo
 
 interface SecureKeyVault {
     val isAvailable: Boolean
     fun getApiKey(): String
     fun setApiKey(key: String)
+    fun getLanToken(): String = ""
+    fun setLanToken(token: String) {
+        throw IllegalStateException("LAN token storage is not implemented by this vault")
+    }
 }
 
 class FailClosedKeyVault(private val reason: String) : SecureKeyVault {
@@ -18,6 +27,9 @@ class FailClosedKeyVault(private val reason: String) : SecureKeyVault {
     override fun getApiKey(): String = ""
     override fun setApiKey(key: String) {
         throw IllegalStateException("Secure key storage unavailable (" + reason + "); refusing to save API key in plaintext.")
+    }
+    override fun setLanToken(token: String) {
+        throw IllegalStateException("Secure key storage unavailable (" + reason + "); refusing to save token in plaintext.")
     }
 }
 
@@ -28,8 +40,14 @@ private class EncryptedPrefsKeyVault(private val prefs: SharedPreferences) : Sec
         prefs.edit().putString(KEY_GEMINI_API, key.trim()).apply()
     }
 
+    override fun getLanToken(): String = prefs.getString(KEY_LAN_TOKEN, "").orEmpty()
+    override fun setLanToken(token: String) {
+        prefs.edit().putString(KEY_LAN_TOKEN, token.trim()).apply()
+    }
+
     companion object {
         private const val KEY_GEMINI_API = "gemini_api_key"
+        private const val KEY_LAN_TOKEN = "lan_api_token"
     }
 }
 
@@ -39,7 +57,12 @@ data class AppSettings(
     val voiceId: String = GeminiTtsProvider.DEFAULT_VOICE,
     val batchDefault: Boolean = false,
     val hasApiKey: Boolean = false,
-    val isSecureStorageAvailable: Boolean = true
+    val isSecureStorageAvailable: Boolean = true,
+    val lanBaseUrl: String = "",
+    val lanModelId: String = OpenAiCompatibleLanTtsProvider.DEFAULT_MODEL,
+    val lanVoiceId: String = OpenAiCompatibleLanTtsProvider.DEFAULT_VOICE,
+    val lanVoices: List<VoiceInfo> = emptyList(),
+    val hasLanToken: Boolean = false
 )
 
 class SettingsStore(
@@ -77,8 +100,82 @@ class SettingsStore(
         voiceId = prefs.getString(KEY_VOICE, GeminiTtsProvider.DEFAULT_VOICE) ?: GeminiTtsProvider.DEFAULT_VOICE,
         batchDefault = prefs.getBoolean(KEY_BATCH, false),
         hasApiKey = getGeminiApiKey().isNotBlank(),
-        isSecureStorageAvailable = keyVault.isAvailable
+        isSecureStorageAvailable = keyVault.isAvailable,
+        lanBaseUrl = prefs.getString(KEY_LAN_BASE_URL, "").orEmpty(),
+        lanModelId = prefs.getString(KEY_LAN_MODEL, OpenAiCompatibleLanTtsProvider.DEFAULT_MODEL)
+            ?: OpenAiCompatibleLanTtsProvider.DEFAULT_MODEL,
+        lanVoiceId = prefs.getString(KEY_LAN_VOICE, OpenAiCompatibleLanTtsProvider.DEFAULT_VOICE)
+            ?: OpenAiCompatibleLanTtsProvider.DEFAULT_VOICE,
+        lanVoices = loadLanVoices(),
+        hasLanToken = getLanToken().isNotBlank()
     )
+
+    fun lanConfig(model: String = getLanModel(), voice: String = getLanVoice()): LanTtsConfig =
+        LanTtsConfig(
+            baseUrl = getLanBaseUrl(),
+            token = getLanToken(),
+            model = model,
+            voice = voice
+        )
+
+    fun getLanBaseUrl(): String = prefs.getString(KEY_LAN_BASE_URL, "").orEmpty()
+
+    fun setLanBaseUrl(url: String) {
+        prefs.edit().putString(KEY_LAN_BASE_URL, url.trim()).apply()
+    }
+
+    fun getLanModel(): String =
+        prefs.getString(KEY_LAN_MODEL, OpenAiCompatibleLanTtsProvider.DEFAULT_MODEL)
+            ?: OpenAiCompatibleLanTtsProvider.DEFAULT_MODEL
+
+    fun setLanModel(model: String) {
+        prefs.edit().putString(KEY_LAN_MODEL, model.trim().ifEmpty { OpenAiCompatibleLanTtsProvider.DEFAULT_MODEL }).apply()
+    }
+
+    fun getLanVoice(): String =
+        prefs.getString(KEY_LAN_VOICE, OpenAiCompatibleLanTtsProvider.DEFAULT_VOICE)
+            ?: OpenAiCompatibleLanTtsProvider.DEFAULT_VOICE
+
+    fun setLanVoice(voice: String) {
+        prefs.edit().putString(KEY_LAN_VOICE, voice.trim().ifEmpty { OpenAiCompatibleLanTtsProvider.DEFAULT_VOICE }).apply()
+    }
+
+    fun getLanToken(): String = keyVault.getLanToken()
+
+    fun setLanToken(token: String) {
+        keyVault.setLanToken(token)
+    }
+
+    fun getLanVoices(): List<VoiceInfo> = loadLanVoices()
+
+    fun setLanVoices(voices: List<VoiceInfo>) {
+        val arr = JSONArray()
+        voices.forEach { v ->
+            arr.put(
+                JSONObject()
+                    .put("id", v.id)
+                    .put("displayName", v.displayName)
+                    .put("tone", v.tone)
+            )
+        }
+        prefs.edit().putString(KEY_LAN_VOICES, arr.toString()).apply()
+    }
+
+    private fun loadLanVoices(): List<VoiceInfo> {
+        val raw = prefs.getString(KEY_LAN_VOICES, "").orEmpty()
+        if (raw.isBlank()) return emptyList()
+        return runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i ->
+                val o = arr.getJSONObject(i)
+                VoiceInfo(
+                    id = o.getString("id"),
+                    displayName = o.optString("displayName").ifBlank { o.getString("id") },
+                    tone = o.optString("tone")
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
 
     fun setProvider(providerId: String) {
         prefs.edit().putString(KEY_PROVIDER, providerId).apply()
@@ -107,5 +204,9 @@ class SettingsStore(
         private const val KEY_MODEL = "model_id"
         private const val KEY_VOICE = "voice_id"
         private const val KEY_BATCH = "batch_default"
+        private const val KEY_LAN_BASE_URL = "lan_base_url"
+        private const val KEY_LAN_MODEL = "lan_model"
+        private const val KEY_LAN_VOICE = "lan_voice"
+        private const val KEY_LAN_VOICES = "lan_voices"
     }
 }
