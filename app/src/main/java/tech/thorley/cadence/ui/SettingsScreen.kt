@@ -25,6 +25,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -45,6 +46,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import tech.thorley.cadence.BuildConfig
 import tech.thorley.cadence.data.AppSettings
+import tech.thorley.cadence.tts.OnDeviceKokoroTtsProvider
 import tech.thorley.cadence.tts.TtsProviderRegistry
 import tech.thorley.cadence.ui.theme.OkGreen
 import tech.thorley.cadence.ui.theme.OkGreenContainer
@@ -59,6 +61,9 @@ fun SettingsScreen(
     isPreviewLoading: Boolean,
     isPreviewPlaying: Boolean,
     isLanLoading: Boolean,
+    isKokoroModelReady: Boolean,
+    isKokoroDownloading: Boolean,
+    kokoroDownloadProgress: Int?,
     onSelectProvider: (String) -> Unit,
     onSelectModel: (String) -> Unit,
     onSelectVoice: (String) -> Unit,
@@ -66,6 +71,8 @@ fun SettingsScreen(
     onSaveApiKey: (String) -> Unit,
     onSaveLanConfig: (String, String?, String) -> Unit,
     onRefreshLanVoices: (String, String?, String?) -> Unit,
+    onDownloadKokoroModel: () -> Unit,
+    onDeleteKokoroModel: () -> Unit,
     onToggleBatchDefault: (Boolean) -> Unit,
     onClearAudio: () -> Unit
 ) {
@@ -76,6 +83,7 @@ fun SettingsScreen(
     val descriptors = registry.descriptors()
     val activeProvider = registry.get(settings.providerId)
     val isLan = settings.providerId == tech.thorley.cadence.tts.OpenAiCompatibleLanTtsProvider.ID
+    val isOnDevice = settings.providerId == OnDeviceKokoroTtsProvider.ID
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("settings_list"),
@@ -181,6 +189,69 @@ fun SettingsScreen(
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            } else if (isOnDevice) {
+                                Text("On-device model", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = activeProvider.models.firstOrNull()?.displayName ?: "Kokoro-82M int8 (multi-lang v1.0)",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = if (isKokoroModelReady) {
+                                        "Installed — synthesis runs fully offline on this device."
+                                    } else {
+                                        "Not installed. Download once (~132 MB). After that, synthesis works with no network or cloud API calls."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (isKokoroDownloading) {
+                                    Spacer(Modifier.height(8.dp))
+                                    val pct = kokoroDownloadProgress
+                                    if (pct != null && pct in 0..99) {
+                                        LinearProgressIndicator(
+                                            progress = { pct / 100f },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = "Downloading model... $pct%",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = "Verifying and extracting model files...",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Button(
+                                        onClick = onDownloadKokoroModel,
+                                        enabled = !isKokoroDownloading && !isKokoroModelReady,
+                                        modifier = Modifier.weight(1f)
+                                    ) {
+                                        Text(
+                                            when {
+                                                isKokoroDownloading -> "Downloading..."
+                                                isKokoroModelReady -> "Model installed"
+                                                else -> "Download Kokoro-82M"
+                                            }
+                                        )
+                                    }
+                                    if (isKokoroModelReady && !isKokoroDownloading) {
+                                        OutlinedButton(onClick = onDeleteKokoroModel) {
+                                            Text("Delete")
+                                        }
+                                    }
+                                }
                             } else if (activeProvider.models.isNotEmpty()) {
                                 // Models
                                 Text("Model", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -211,6 +282,12 @@ fun SettingsScreen(
                                             Text(
                                                 text = if (voiceCount > 0) "$voiceCount voices from server"
                                                 else "Showing defaults — fetch voices from your server",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            )
+                                        } else if (isOnDevice) {
+                                            Text(
+                                                text = activeProvider.voices.size.toString() + " offline voices (multi-lang v1.0)",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                                             )

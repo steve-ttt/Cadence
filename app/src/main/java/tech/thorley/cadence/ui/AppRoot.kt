@@ -160,6 +160,9 @@ fun AppRoot(
                         isPreviewLoading = uiState.isPreviewLoading,
                         isPreviewPlaying = playerState.isPreviewPlaying,
                         isLanLoading = uiState.isLanLoading,
+                        isKokoroModelReady = uiState.kokoroModelReady,
+                        isKokoroDownloading = uiState.isKokoroDownloading,
+                        kokoroDownloadProgress = uiState.kokoroDownloadProgress,
                         onSelectProvider = viewModel::updateProvider,
                         onSelectModel = viewModel::updateModel,
                         onSelectVoice = viewModel::updateVoice,
@@ -167,6 +170,8 @@ fun AppRoot(
                         onSaveApiKey = viewModel::saveGeminiApiKey,
                         onSaveLanConfig = { baseUrl, token, model -> viewModel.saveLanConfig(baseUrl, token, model) },
                         onRefreshLanVoices = { baseUrl, token, model -> viewModel.refreshLanVoices(baseUrl, token, model) },
+                        onDownloadKokoroModel = viewModel::downloadKokoroModel,
+                        onDeleteKokoroModel = viewModel::deleteKokoroModel,
                         onToggleBatchDefault = viewModel::updateBatchDefault,
                         onClearAudio = viewModel::clearCachedAudio
                     )
@@ -293,6 +298,9 @@ fun AppRoot(
                             isPreviewLoading = uiState.isPreviewLoading,
                             isPreviewPlaying = playerState.isPreviewPlaying,
                             isLanLoading = uiState.isLanLoading,
+                            isKokoroModelReady = uiState.kokoroModelReady,
+                            isKokoroDownloading = uiState.isKokoroDownloading,
+                            kokoroDownloadProgress = uiState.kokoroDownloadProgress,
                             onSelectProvider = viewModel::updateProvider,
                             onSelectModel = viewModel::updateModel,
                             onSelectVoice = viewModel::updateVoice,
@@ -300,6 +308,8 @@ fun AppRoot(
                             onSaveApiKey = viewModel::saveGeminiApiKey,
                             onSaveLanConfig = { baseUrl, token, model -> viewModel.saveLanConfig(baseUrl, token, model) },
                             onRefreshLanVoices = { baseUrl, token, model -> viewModel.refreshLanVoices(baseUrl, token, model) },
+                            onDownloadKokoroModel = viewModel::downloadKokoroModel,
+                            onDeleteKokoroModel = viewModel::deleteKokoroModel,
                             onToggleBatchDefault = viewModel::updateBatchDefault,
                             onClearAudio = viewModel::clearCachedAudio
                         )
