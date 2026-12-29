@@ -101,7 +101,7 @@ class TtsAndPreviewTest {
         val registry = TtsProviderRegistry.default(apiKeyProvider = { "" })
         val all = registry.descriptors()
         assertTrue(all.any { it.id == "gemini-tts" && !it.comingSoon })
-        assertTrue(all.any { it.id == "mock" && !it.comingSoon })
+        assertFalse(all.any { it.id == "mock" })
         assertTrue(all.any { it.id == "lan-openai-compat" && !it.comingSoon })
         assertTrue(all.any { it.id == "local-kokoro-82m" && !it.comingSoon })
         assertTrue(all.count { it.comingSoon } >= 1)

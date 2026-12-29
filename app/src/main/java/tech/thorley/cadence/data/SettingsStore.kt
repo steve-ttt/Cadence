@@ -6,9 +6,9 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import org.json.JSONArray
 import org.json.JSONObject
-import tech.thorley.cadence.tts.GeminiTtsProvider
+import tech.thorley.cadence.tts.KokoroModelManager
 import tech.thorley.cadence.tts.LanTtsConfig
-import tech.thorley.cadence.tts.MockTtsProvider
+import tech.thorley.cadence.tts.OnDeviceKokoroTtsProvider
 import tech.thorley.cadence.tts.OpenAiCompatibleLanTtsProvider
 import tech.thorley.cadence.tts.VoiceInfo
 
@@ -52,9 +52,9 @@ private class EncryptedPrefsKeyVault(private val prefs: SharedPreferences) : Sec
 }
 
 data class AppSettings(
-    val providerId: String = MockTtsProvider.ID,
-    val modelId: String = GeminiTtsProvider.DEFAULT_MODEL,
-    val voiceId: String = GeminiTtsProvider.DEFAULT_VOICE,
+    val providerId: String = OnDeviceKokoroTtsProvider.ID,
+    val modelId: String = KokoroModelManager.MODEL_ID,
+    val voiceId: String = OnDeviceKokoroTtsProvider.DEFAULT_VOICE,
     val batchDefault: Boolean = false,
     val hasApiKey: Boolean = false,
     val isSecureStorageAvailable: Boolean = true,
@@ -94,21 +94,36 @@ class SettingsStore(
 
     val isSecureStorageAvailable: Boolean get() = keyVault.isAvailable
 
-    fun load(): AppSettings = AppSettings(
-        providerId = prefs.getString(KEY_PROVIDER, MockTtsProvider.ID) ?: MockTtsProvider.ID,
-        modelId = prefs.getString(KEY_MODEL, GeminiTtsProvider.DEFAULT_MODEL) ?: GeminiTtsProvider.DEFAULT_MODEL,
-        voiceId = prefs.getString(KEY_VOICE, GeminiTtsProvider.DEFAULT_VOICE) ?: GeminiTtsProvider.DEFAULT_VOICE,
-        batchDefault = prefs.getBoolean(KEY_BATCH, false),
-        hasApiKey = getGeminiApiKey().isNotBlank(),
-        isSecureStorageAvailable = keyVault.isAvailable,
-        lanBaseUrl = prefs.getString(KEY_LAN_BASE_URL, "").orEmpty(),
-        lanModelId = prefs.getString(KEY_LAN_MODEL, OpenAiCompatibleLanTtsProvider.DEFAULT_MODEL)
-            ?: OpenAiCompatibleLanTtsProvider.DEFAULT_MODEL,
-        lanVoiceId = prefs.getString(KEY_LAN_VOICE, OpenAiCompatibleLanTtsProvider.DEFAULT_VOICE)
-            ?: OpenAiCompatibleLanTtsProvider.DEFAULT_VOICE,
-        lanVoices = loadLanVoices(),
-        hasLanToken = getLanToken().isNotBlank()
-    )
+    fun load(): AppSettings {
+        var providerId = prefs.getString(KEY_PROVIDER, DEFAULT_PROVIDER_ID) ?: DEFAULT_PROVIDER_ID
+        var modelId = prefs.getString(KEY_MODEL, DEFAULT_MODEL_ID) ?: DEFAULT_MODEL_ID
+        var voiceId = prefs.getString(KEY_VOICE, DEFAULT_VOICE_ID) ?: DEFAULT_VOICE_ID
+        if (providerId.isBlank() || providerId == LEGACY_MOCK_PROVIDER_ID) {
+            providerId = DEFAULT_PROVIDER_ID
+            modelId = DEFAULT_MODEL_ID
+            voiceId = DEFAULT_VOICE_ID
+            prefs.edit()
+                .putString(KEY_PROVIDER, providerId)
+                .putString(KEY_MODEL, modelId)
+                .putString(KEY_VOICE, voiceId)
+                .apply()
+        }
+        return AppSettings(
+            providerId = providerId,
+            modelId = modelId,
+            voiceId = voiceId,
+            batchDefault = prefs.getBoolean(KEY_BATCH, false),
+            hasApiKey = getGeminiApiKey().isNotBlank(),
+            isSecureStorageAvailable = keyVault.isAvailable,
+            lanBaseUrl = prefs.getString(KEY_LAN_BASE_URL, "").orEmpty(),
+            lanModelId = prefs.getString(KEY_LAN_MODEL, OpenAiCompatibleLanTtsProvider.DEFAULT_MODEL)
+                ?: OpenAiCompatibleLanTtsProvider.DEFAULT_MODEL,
+            lanVoiceId = prefs.getString(KEY_LAN_VOICE, OpenAiCompatibleLanTtsProvider.DEFAULT_VOICE)
+                ?: OpenAiCompatibleLanTtsProvider.DEFAULT_VOICE,
+            lanVoices = loadLanVoices(),
+            hasLanToken = getLanToken().isNotBlank()
+        )
+    }
 
     fun lanConfig(model: String = getLanModel(), voice: String = getLanVoice()): LanTtsConfig =
         LanTtsConfig(
@@ -208,5 +223,9 @@ class SettingsStore(
         private const val KEY_LAN_MODEL = "lan_model"
         private const val KEY_LAN_VOICE = "lan_voice"
         private const val KEY_LAN_VOICES = "lan_voices"
+        private const val LEGACY_MOCK_PROVIDER_ID = "mock"
+        private const val DEFAULT_PROVIDER_ID = OnDeviceKokoroTtsProvider.ID
+        private const val DEFAULT_MODEL_ID = KokoroModelManager.MODEL_ID
+        private const val DEFAULT_VOICE_ID = OnDeviceKokoroTtsProvider.DEFAULT_VOICE
     }
 }

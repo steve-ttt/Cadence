@@ -16,9 +16,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -31,6 +33,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,11 +69,13 @@ fun BookDetailScreen(
     onRenderAll: (Boolean) -> Unit,
     onRenderChapter: (Int, Boolean, Boolean) -> Unit,
     onPlayChapter: (Int) -> Unit,
-    onExportM4b: () -> Unit
+    onExportM4b: () -> Unit,
+    onDeleteBook: () -> Unit
 ) {
     val isGemini = providerId == GeminiTtsProvider.ID
     var selectedModel by remember { mutableStateOf("gemini-3.8-flash-tts") }
     var batchMode by remember(defaultBatch) { mutableStateOf(defaultBatch) }
+    var showDeleteDialog by remember { mutableStateOf(false) }
     val effectiveBatch = if (isGemini) batchMode else false
 
     val est2026 = remember(book.id, batchMode) {
@@ -111,6 +116,9 @@ fun BookDetailScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+                IconButton(onClick = { showDeleteDialog = true }) {
+                    Icon(Icons.Default.Delete, contentDescription = "Remove book")
                 }
             }
         }
@@ -238,6 +246,23 @@ fun BookDetailScreen(
                 onRender = { onRenderChapter(ch.index, ch.rendered, effectiveBatch) }
             )
         }
+    }
+
+    if (showDeleteDialog) {
+        AlertDialog(
+            onDismissRequest = { showDeleteDialog = false },
+            title = { Text("Remove book?") },
+            text = { Text("Remove \"" + book.book.title + "\" and its rendered audio from this device?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    showDeleteDialog = false
+                    onDeleteBook()
+                }) { Text("Remove") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteDialog = false }) { Text("Cancel") }
+            }
+        )
     }
 }
 
