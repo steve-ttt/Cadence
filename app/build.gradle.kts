@@ -46,7 +46,16 @@ android {
     }
 }
 
+dependencyLocking {
+    lockAllConfigurations()
+}
+
 dependencies {
+    constraints {
+        // Pull transitive Guava up to the patched release (OSV GHSA-xxph-c9ww-hj94).
+        implementation("com.google.guava:guava:33.7.2-android")
+    }
+
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
