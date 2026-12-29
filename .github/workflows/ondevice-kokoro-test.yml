@@ -1,6 +1,13 @@
 name: On-device Kokoro Test
 
 on:
+  pull_request:
+    paths:
+      - "app/src/main/java/tech/thorley/cadence/tts/OnDeviceKokoroTtsProvider.kt"
+      - "app/src/main/java/tech/thorley/cadence/tts/KokoroModelManager.kt"
+      - "app/src/androidTest/java/tech/thorley/cadence/OnDeviceKokoroInstrumentedTest.kt"
+      - "app/libs/sherpa-onnx-android.aar"
+      - ".github/workflows/ondevice-kokoro-test.yml"
   workflow_dispatch:
 
 permissions:
