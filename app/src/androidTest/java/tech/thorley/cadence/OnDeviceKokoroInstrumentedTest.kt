@@ -40,7 +40,7 @@ class OnDeviceKokoroInstrumentedTest {
             "af_heart"
         )
         assertEquals("RIFF", String(wav, 0, 4, Charsets.US_ASCII))
-        assertEquals("WAVE", String(wav, 8, 12, Charsets.US_ASCII))
+        assertEquals("WAVE", String(wav, 8, 4, Charsets.US_ASCII))
         val duration = WavAudio.durationSeconds(wav)
         assertTrue("Expected synthesized audio > 0.5s, got $duration", duration > 0.5)
     }
