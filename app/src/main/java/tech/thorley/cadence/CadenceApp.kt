@@ -6,7 +6,7 @@ import tech.thorley.cadence.audio.AudioCodec
 import tech.thorley.cadence.audio.AudioFileInspector
 import tech.thorley.cadence.data.BookStorage
 import tech.thorley.cadence.data.SettingsStore
-import tech.thorley.cadence.tts.OpenAiCompatibleLanTtsProvider
+import tech.thorley.cadence.tts.OnDeviceKokoroTtsProvider
 import tech.thorley.cadence.tts.TtsProviderRegistry
 import tech.thorley.cadence.tts.VoicePreviewCache
 import java.io.File
@@ -34,7 +34,8 @@ class CadenceApp : Application() {
         registry = TtsProviderRegistry.default(
             apiKeyProvider = { settings.getGeminiApiKey() },
             lanConfigProvider = { settings.lanConfig() },
-            lanVoicesProvider = { settings.getLanVoices() }
+            lanVoicesProvider = { settings.getLanVoices() },
+            onDeviceProvider = OnDeviceKokoroTtsProvider(this)
         )
         previewCache = VoicePreviewCache(File(cacheDir, "voice_previews"))
     }

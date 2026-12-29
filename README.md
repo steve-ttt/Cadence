@@ -25,6 +25,7 @@ Standalone, on-device Android ebook-to-audiobook app (`tech.thorley.cadence`) bu
   - **Google Gemini TTS** (`gemini-3.8-flash-lite-tts`, `gemini-3.8-flash-tts`, `gemini-2.5-flash-preview-tts`) via your own Google AI Studio API key.
   - **Gemini Flex (0.5×) mode:** Toggle **Batch / Flex (0.5×)** per book or as a default in Settings to send `"serviceTier": "flex"` on `models.generateContent` for half-price paid-tier synthesis (with a 15-minute read timeout); Standard mode omits `serviceTier`.
   - **Self-hosted LAN (OpenAI-compatible):** Point at a local Kokoro, Piper, or other OpenAI-compatible TTS server (`/v1/audio/speech`), with optional bearer token (stored encrypted) and live voice-list discovery from `/v1/audio/voices`. WAV responses are encoded to compact M4B chunks immediately.
+  - **On-device open-weight Kokoro-82M:** Runs Kokoro-82M int8 multi-lang locally via sherpa-onnx (all voice phonemization/model inference on-device, 54 voices, zero cloud/API calls). Download the ~132 MB model once in Settings; after that rendering is fully offline. Includes safe archive extraction with pinned size + SHA-256 verification.
   - **Mock / Dry-Run backend:** Deterministic local tone synthesis so you can test the full import -> render -> play -> M4B export pipeline at zero API cost.
 - **Voice preview with local cache:** Tap **Preview voice** beside the voice selector in Settings to audition a 1-sentence sample (always Standard mode for low latency); previews are cached locally by `(provider, model, voice)` so re-listening is free.
 - **Resumable background rendering:** Powered by Android **WorkManager** so per-chapter or full-book renders survive app switches and resume cleanly chunk-by-chunk without re-paying for completed chunks.
@@ -94,5 +95,5 @@ The LAN server must return WAV audio (`response_format=wav`). The app requests W
 The `TtsProvider` registry is structured for additional backends without changing the ingestion, rendering, or playback pipeline:
 
 - ~~**Self-hosted LAN OpenAI-compatible TTS**~~ — implemented (custom base URL, optional encrypted bearer token, live voice-list discovery)
-- **On-device open-weight TTS** (e.g. Kokoro-82M / Qwen3-TTS running locally with no cloud API calls)
+- ~~**On-device open-weight TTS (Kokoro-82M)**~~ — implemented (offline sherpa-onnx runtime, 54 voices, in-app one-time model download, no cloud API calls)
 - **Additional BYOK cloud TTS providers** (e.g. OpenAI TTS, xAI Grok TTS, or other user-supplied API-key backends)

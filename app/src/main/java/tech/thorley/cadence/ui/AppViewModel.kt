@@ -24,6 +24,8 @@ import tech.thorley.cadence.packaging.AndroidM4bExporter
 import tech.thorley.cadence.player.PlayerController
 import tech.thorley.cadence.player.PlayerUiState
 import tech.thorley.cadence.render.RenderBookWorker
+import tech.thorley.cadence.tts.KokoroModelManager
+import tech.thorley.cadence.tts.OnDeviceKokoroTtsProvider
 import tech.thorley.cadence.tts.OpenAiCompatibleLanTtsProvider
 import java.io.File
 
@@ -44,6 +46,9 @@ data class AppUiState(
     val isExporting: Boolean = false,
     val cachedAudioBytes: Long = 0L,
     val isLanLoading: Boolean = false,
+    val kokoroModelReady: Boolean = false,
+    val isKokoroDownloading: Boolean = false,
+    val kokoroDownloadProgress: Int? = null,
     val statusMessage: String? = null
 )
 
@@ -79,7 +84,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             books = books,
             selectedBookId = nextSel,
             settings = settings,
-            cachedAudioBytes = audioBytes
+            cachedAudioBytes = audioBytes,
+            kokoroModelReady = KokoroModelManager.isInstalled(app)
         )
     }
 
@@ -281,6 +287,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 app.settings.setLanVoice(voices.first().id)
             }
             app.settings.setVoice(app.settings.getLanVoice())
+        } else if (providerId == OnDeviceKokoroTtsProvider.ID) {
+            val provider = app.registry.get(providerId)
+            if (provider != null) {
+                app.settings.setModel(provider.models.first().id)
+                if (provider.voices.none { it.id == app.settings.load().voiceId }) {
+                    app.settings.setVoice(OnDeviceKokoroTtsProvider.DEFAULT_VOICE)
+                }
+            }
         } else {
             val provider = app.registry.get(providerId)
             if (provider != null) {
@@ -309,6 +323,48 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             app.settings.setLanVoice(voiceId)
         }
         refreshAll()
+    }
+
+    fun downloadKokoroModel() {
+        if (_uiState.value.isKokoroDownloading) return
+        _uiState.value = _uiState.value.copy(
+            isKokoroDownloading = true,
+            kokoroDownloadProgress = 0,
+            statusMessage = "Downloading Kokoro-82M model (~132 MB)..."
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                KokoroModelManager.downloadAndInstall(app) { progress ->
+                    _uiState.value = _uiState.value.copy(kokoroDownloadProgress = progress)
+                }
+                refreshStateNow()
+                _uiState.value = _uiState.value.copy(
+                    isKokoroDownloading = false,
+                    kokoroDownloadProgress = null,
+                    kokoroModelReady = true,
+                    statusMessage = "Kokoro-82M installed and ready for offline TTS"
+                )
+            } catch (e: Exception) {
+                refreshStateNow()
+                _uiState.value = _uiState.value.copy(
+                    isKokoroDownloading = false,
+                    kokoroDownloadProgress = null,
+                    statusMessage = "Kokoro download failed: " + (e.message ?: "unknown error")
+                )
+            }
+        }
+    }
+
+    fun deleteKokoroModel() {
+        if (_uiState.value.isKokoroDownloading) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val deleted = runCatching { KokoroModelManager.delete(app) }.getOrDefault(false)
+            refreshStateNow()
+            _uiState.value = _uiState.value.copy(
+                kokoroModelReady = false,
+                statusMessage = if (deleted) "Kokoro-82M model removed" else "Could not remove Kokoro-82M model"
+            )
+        }
     }
 
     fun saveLanConfig(baseUrl: String, token: String?, model: String) {

@@ -103,7 +103,8 @@ class TtsAndPreviewTest {
         assertTrue(all.any { it.id == "gemini-tts" && !it.comingSoon })
         assertTrue(all.any { it.id == "mock" && !it.comingSoon })
         assertTrue(all.any { it.id == "lan-openai-compat" && !it.comingSoon })
-        assertTrue(all.count { it.comingSoon } >= 2)
+        assertTrue(all.any { it.id == "local-kokoro-82m" && !it.comingSoon })
+        assertTrue(all.count { it.comingSoon } >= 1)
     }
     private fun geminiFlexRequest(useFlex: Boolean?) = runBlocking {
         val server = MockWebServer()

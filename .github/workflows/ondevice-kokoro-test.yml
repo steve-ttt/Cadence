@@ -1,0 +1,53 @@
+name: On-device Kokoro Test
+
+on:
+  pull_request:
+    paths:
+      - "app/src/main/java/tech/thorley/cadence/tts/OnDeviceKokoroTtsProvider.kt"
+      - "app/src/main/java/tech/thorley/cadence/tts/KokoroModelManager.kt"
+      - "app/src/androidTest/java/tech/thorley/cadence/OnDeviceKokoroInstrumentedTest.kt"
+      - "app/libs/sherpa-onnx-android.aar"
+      - ".github/workflows/ondevice-kokoro-test.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kokoro-emulator:
+    name: Kokoro-82M on-device synthesis (API 35)
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Enable KVM group permissions
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Run opt-in Kokoro model download + synthesis test
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: >-
+            ./gradlew :app:connectedDebugAndroidTest
+            -Pandroid.testInstrumentationRunnerArguments.runKokoroModelTest=true
+            -Pandroid.testInstrumentationRunnerArguments.class=tech.thorley.cadence.OnDeviceKokoroInstrumentedTest
+            --stacktrace

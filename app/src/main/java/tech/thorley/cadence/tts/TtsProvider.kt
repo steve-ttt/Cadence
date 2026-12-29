@@ -52,7 +52,8 @@ class TtsProviderRegistry(
         fun default(
             apiKeyProvider: () -> String,
             lanConfigProvider: () -> LanTtsConfig = { LanTtsConfig() },
-            lanVoicesProvider: () -> List<VoiceInfo> = { emptyList() }
+            lanVoicesProvider: () -> List<VoiceInfo> = { emptyList() },
+            onDeviceProvider: TtsProvider = OnDeviceKokoroTtsProvider()
         ): TtsProviderRegistry {
             val map = linkedMapOf<String, TtsProvider>(
                 GeminiTtsProvider.ID to GeminiTtsProvider(apiKeyProvider = apiKeyProvider),
@@ -60,6 +61,7 @@ class TtsProviderRegistry(
                     configProvider = lanConfigProvider,
                     cachedVoicesProvider = lanVoicesProvider
                 ),
+                onDeviceProvider.id to onDeviceProvider,
                 MockTtsProvider.ID to MockTtsProvider()
             )
             return TtsProviderRegistry(map, Phase2Providers.descriptors)
