@@ -39,7 +39,7 @@ class RenderBookWorker(
         runCatching { setForeground(createForegroundInfo("Starting render...", 0, 1)) }
 
         return try {
-            val renderer = BookRenderer(app.storage)
+            val renderer = BookRenderer(app.storage, app.audioCodec)
             renderer.render(
                 bookId = bookId,
                 provider = provider,

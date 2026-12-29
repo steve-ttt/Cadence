@@ -92,6 +92,7 @@ class StreamingRenderTest {
     }
 
     private class Fixture(val storage: BookStorage, val id: String) {
+        val codec = TestAudioCodec()
         val mock = MockTtsProvider()
         val calls = mutableListOf<String>()
         var failAt: String? = null
@@ -118,7 +119,13 @@ class StreamingRenderTest {
     }
 
     private fun renderLong(f: Fixture, force: Boolean = false) = runBlocking {
-        BookRenderer(f.storage).render(f.id, f.provider, "mock-v1", "Kore", chapterIndices = listOf(7), force = force, maxChunkChars = 10)
+        BookRenderer(f.storage, f.codec).render(f.id, f.provider, "mock-v1", "Kore", chapterIndices = listOf(7), force = force, maxChunkChars = 10)
+    }
+
+    private fun expectedChapterPayload(f: Fixture): ByteArray {
+        val out = ByteArrayOutputStream()
+        parts.forEach { out.write(f.wav(it)) }
+        return out.toByteArray()
     }
 
     @Test
@@ -129,17 +136,19 @@ class StreamingRenderTest {
         assertEquals(parts, f.calls)
         assertFalse(f.finalFile.exists())
         for (i in 0..1) {
-            assertArrayEquals(f.wav(parts[i]), File(f.cache, "chunk_%03d.wav".format(i)).readBytes())
+            assertArrayEquals(f.wav(parts[i]), TestAudioCodec.payload(File(f.cache, "chunk_%03d.m4b".format(i))))
         }
-        assertFalse(File(f.cache, "chunk_002.wav").exists())
+        assertFalse(File(f.cache, "chunk_002.m4b").exists())
 
         f.calls.clear()
         f.failAt = null
         val manifest = renderLong(f)
         assertEquals(listOf(parts[2]), f.calls)
-        assertArrayEquals(WavAudio.concatWavs(parts.map { f.wav(it) }), f.finalFile.readBytes())
+        assertArrayEquals(expectedChapterPayload(f), TestAudioCodec.payload(f.finalFile))
+        assertTrue(f.finalFile.name.endsWith(".m4b"))
         assertEquals(600.0 / 48_000, manifest.chapters[7].durationSeconds, 0.000001)
         assertFalse(f.cache.exists())
+        assertFalse(f.finalFile.parentFile.listFiles().orEmpty().any { it.name.endsWith(".wav") })
     }
 
     @Test
@@ -154,7 +163,7 @@ class StreamingRenderTest {
         renderLong(f, force = true)
 
         assertEquals(parts, f.calls)
-        assertArrayEquals(WavAudio.concatWavs(parts.map { f.wav(it) }), f.finalFile.readBytes())
+        assertArrayEquals(expectedChapterPayload(f), TestAudioCodec.payload(f.finalFile))
         assertFalse(f.cache.exists())
     }
 
@@ -163,7 +172,7 @@ class StreamingRenderTest {
         val f = fixture()
         f.failAt = parts[2]
         assertThrows(TtsException::class.java) { renderLong(f) }
-        File(f.cache, "chunk_000.wav").writeBytes(ByteArray(60))
+        File(f.cache, "chunk_000.m4b").writeBytes(ByteArray(60))
         f.failAt = null
         f.calls.clear()
 
@@ -173,7 +182,7 @@ class StreamingRenderTest {
         File(blocked, "blocker").writeText("x")
         assertThrows(Exception::class.java) { renderLong(f) }
         assertEquals(listOf(parts[0], parts[2]), f.calls)
-        for (i in 0..2) assertTrue(File(f.cache, "chunk_%03d.wav".format(i)).exists())
+        for (i in 0..2) assertTrue(File(f.cache, "chunk_%03d.m4b".format(i)).exists())
         assertFalse(f.finalFile.exists())
 
         blocked.deleteRecursively()

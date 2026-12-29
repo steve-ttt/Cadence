@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tech.thorley.cadence.CadenceApp
+import tech.thorley.cadence.audio.LegacyAudioMigrator
 import tech.thorley.cadence.data.AppSettings
 import tech.thorley.cadence.data.StoredBook
 import tech.thorley.cadence.ingest.EbookIngestor
@@ -23,6 +24,7 @@ import tech.thorley.cadence.packaging.AndroidM4bExporter
 import tech.thorley.cadence.player.PlayerController
 import tech.thorley.cadence.player.PlayerUiState
 import tech.thorley.cadence.render.RenderBookWorker
+import tech.thorley.cadence.tts.OpenAiCompatibleLanTtsProvider
 import java.io.File
 
 data class RenderStatus(
@@ -40,7 +42,8 @@ data class AppUiState(
     val renderStatus: RenderStatus = RenderStatus(),
     val isPreviewLoading: Boolean = false,
     val isExporting: Boolean = false,
-    val cachedWavBytes: Long = 0L,
+    val cachedAudioBytes: Long = 0L,
+    val isLanLoading: Boolean = false,
     val statusMessage: String? = null
 )
 
@@ -53,6 +56,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
     val playerState: StateFlow<PlayerUiState> = playerController.state
+    private val migrationLock = Any()
+    @Volatile
+    private var legacyMigrationDone = false
 
     init {
         refreshAll()
@@ -60,16 +66,22 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAll() {
         viewModelScope.launch(Dispatchers.IO) {
+            synchronized(migrationLock) {
+                if (!legacyMigrationDone) {
+                    runCatching { LegacyAudioMigrator.migrateAll(app.storage, app.audioCodec) }
+                    legacyMigrationDone = true
+                }
+            }
             val books = app.storage.listBooks()
             val settings = app.settings.load()
-            val wavBytes = app.storage.totalWavBytes()
+            val audioBytes = app.storage.totalAudioBytes()
             val currentSel = _uiState.value.selectedBookId
             val nextSel = if (currentSel != null && books.any { it.id == currentSel }) currentSel else books.firstOrNull()?.id
             _uiState.value = _uiState.value.copy(
                 books = books,
                 selectedBookId = nextSel,
                 settings = settings,
-                cachedWavBytes = wavBytes
+                cachedAudioBytes = audioBytes
             )
         }
     }
@@ -236,21 +248,105 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun updateProvider(providerId: String) {
         app.settings.setProvider(providerId)
-        val provider = app.registry.get(providerId)
-        if (provider != null && provider.models.isNotEmpty()) {
-            app.settings.setModel(provider.models.first().id)
+        if (providerId == OpenAiCompatibleLanTtsProvider.ID) {
+            app.settings.setModel(app.settings.getLanModel())
+            val voices = app.settings.getLanVoices().ifEmpty { OpenAiCompatibleLanTtsProvider.DEFAULT_VOICES }
+            val currentVoice = app.settings.getLanVoice()
+            if (voices.none { it.id == currentVoice }) {
+                app.settings.setLanVoice(voices.first().id)
+            }
+            app.settings.setVoice(app.settings.getLanVoice())
+        } else {
+            val provider = app.registry.get(providerId)
+            if (provider != null) {
+                if (provider.models.isNotEmpty()) {
+                    app.settings.setModel(provider.models.first().id)
+                }
+                if (provider.voices.isNotEmpty() && provider.voices.none { it.id == app.settings.load().voiceId }) {
+                    app.settings.setVoice(provider.voices.first().id)
+                }
+            }
         }
         refreshAll()
     }
 
     fun updateModel(modelId: String) {
         app.settings.setModel(modelId)
+        if (app.settings.load().providerId == OpenAiCompatibleLanTtsProvider.ID) {
+            app.settings.setLanModel(modelId)
+        }
         refreshAll()
     }
 
     fun updateVoice(voiceId: String) {
         app.settings.setVoice(voiceId)
+        if (app.settings.load().providerId == OpenAiCompatibleLanTtsProvider.ID) {
+            app.settings.setLanVoice(voiceId)
+        }
         refreshAll()
+    }
+
+    fun saveLanConfig(baseUrl: String, token: String?, model: String) {
+        try {
+            app.settings.setLanBaseUrl(baseUrl)
+            app.settings.setLanModel(model)
+            if (token != null) app.settings.setLanToken(token)
+            if (app.settings.load().providerId == OpenAiCompatibleLanTtsProvider.ID) {
+                app.settings.setModel(app.settings.getLanModel())
+            }
+            app.previewCache.clear()
+            refreshAll()
+            _uiState.value = _uiState.value.copy(statusMessage = "LAN TTS settings saved")
+        } catch (e: Exception) {
+            _uiState.value = _uiState.value.copy(
+                statusMessage = e.message ?: "Could not save LAN settings"
+            )
+        }
+    }
+
+    fun refreshLanVoices(baseUrl: String, token: String?, model: String? = null) {
+        viewModelScope.launch {
+            try {
+                app.settings.setLanBaseUrl(baseUrl)
+                if (!model.isNullOrBlank()) app.settings.setLanModel(model)
+                if (token != null) app.settings.setLanToken(token)
+                if (app.settings.load().providerId == OpenAiCompatibleLanTtsProvider.ID) {
+                    app.settings.setModel(app.settings.getLanModel())
+                }
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    statusMessage = e.message ?: "Could not save LAN settings"
+                )
+                return@launch
+            }
+            val provider = app.registry.get(OpenAiCompatibleLanTtsProvider.ID) as? OpenAiCompatibleLanTtsProvider
+                ?: return@launch
+            _uiState.value = _uiState.value.copy(isLanLoading = true)
+            try {
+                val voices = withContext(Dispatchers.IO) {
+                    provider.fetchVoices(baseUrlOverride = baseUrl, tokenOverride = token)
+                }
+                app.settings.setLanVoices(voices)
+                val current = app.settings.getLanVoice()
+                if (voices.none { it.id == current }) {
+                    val preferred = voices.firstOrNull { it.id == "af_heart" } ?: voices.first()
+                    app.settings.setLanVoice(preferred.id)
+                    if (app.settings.load().providerId == OpenAiCompatibleLanTtsProvider.ID) {
+                        app.settings.setVoice(preferred.id)
+                    }
+                }
+                refreshAll()
+                _uiState.value = _uiState.value.copy(
+                    isLanLoading = false,
+                    statusMessage = "Fetched " + voices.size + " voices from LAN server"
+                )
+            } catch (e: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isLanLoading = false,
+                    statusMessage = "LAN voice fetch failed: " + (e.message ?: "unknown error")
+                )
+            }
+        }
     }
 
     fun updateBatchDefault(batch: Boolean) {
@@ -272,12 +368,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearCachedWavs() {
+    fun clearCachedAudio() {
         viewModelScope.launch(Dispatchers.IO) {
-            val count = app.storage.clearRenderedWavs()
+            val count = app.storage.clearRenderedAudio()
             app.previewCache.clear()
             refreshAll()
-            _uiState.value = _uiState.value.copy(statusMessage = "Cleared " + count + " cached WAV files")
+            _uiState.value = _uiState.value.copy(statusMessage = "Cleared " + count + " rendered audio files")
         }
     }
 

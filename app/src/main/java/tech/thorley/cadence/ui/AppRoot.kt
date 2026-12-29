@@ -1,7 +1,11 @@
 package tech.thorley.cadence.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -53,6 +57,18 @@ fun AppRoot(
         if (msg != null) {
             snackbarHostState.showSnackbar(msg)
             viewModel.clearMessage()
+        }
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
+    LaunchedEffect(playerState.isPlaying) {
+        if (playerState.isPlaying &&
+            Build.VERSION.SDK_INT >= 33 &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
     }
 
@@ -137,16 +153,19 @@ fun AppRoot(
                     SettingsScreen(
                         settings = uiState.settings,
                         registry = viewModel.registry,
-                        cachedWavBytes = uiState.cachedWavBytes,
+                        cachedAudioBytes = uiState.cachedAudioBytes,
                         isPreviewLoading = uiState.isPreviewLoading,
                         isPreviewPlaying = playerState.isPreviewPlaying,
+                        isLanLoading = uiState.isLanLoading,
                         onSelectProvider = viewModel::updateProvider,
                         onSelectModel = viewModel::updateModel,
                         onSelectVoice = viewModel::updateVoice,
                         onPreviewVoice = viewModel::previewVoice,
                         onSaveApiKey = viewModel::saveGeminiApiKey,
+                        onSaveLanConfig = { baseUrl, token, model -> viewModel.saveLanConfig(baseUrl, token, model) },
+                        onRefreshLanVoices = { baseUrl, token, model -> viewModel.refreshLanVoices(baseUrl, token, model) },
                         onToggleBatchDefault = viewModel::updateBatchDefault,
-                        onClearWavs = viewModel::clearCachedWavs
+                        onClearAudio = viewModel::clearCachedAudio
                     )
                 } else {
                     // Left pane: Book Detail (or Library if no book selected or back pressed)
@@ -259,16 +278,19 @@ fun AppRoot(
                         SettingsScreen(
                             settings = uiState.settings,
                             registry = viewModel.registry,
-                            cachedWavBytes = uiState.cachedWavBytes,
+                            cachedAudioBytes = uiState.cachedAudioBytes,
                             isPreviewLoading = uiState.isPreviewLoading,
                             isPreviewPlaying = playerState.isPreviewPlaying,
+                            isLanLoading = uiState.isLanLoading,
                             onSelectProvider = viewModel::updateProvider,
                             onSelectModel = viewModel::updateModel,
                             onSelectVoice = viewModel::updateVoice,
                             onPreviewVoice = viewModel::previewVoice,
                             onSaveApiKey = viewModel::saveGeminiApiKey,
+                            onSaveLanConfig = { baseUrl, token, model -> viewModel.saveLanConfig(baseUrl, token, model) },
+                            onRefreshLanVoices = { baseUrl, token, model -> viewModel.refreshLanVoices(baseUrl, token, model) },
                             onToggleBatchDefault = viewModel::updateBatchDefault,
-                            onClearWavs = viewModel::clearCachedWavs
+                            onClearAudio = viewModel::clearCachedAudio
                         )
                     }
                 }

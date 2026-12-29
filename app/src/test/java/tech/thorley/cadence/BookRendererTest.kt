@@ -39,7 +39,7 @@ class BookRendererTest {
             }
         }
 
-        val renderer = BookRenderer(storage)
+        val renderer = BookRenderer(storage, TestAudioCodec())
         // Render only chapter 0 first
         val m1 = renderer.render(stored.id, countingProvider, model = "mock-v1", voice = "Kore", chapterIndices = listOf(0))
         assertEquals(1, synthCalls)

@@ -1,8 +1,12 @@
 package tech.thorley.cadence
 
 import android.app.Application
+import tech.thorley.cadence.audio.AndroidM4bCodec
+import tech.thorley.cadence.audio.AudioCodec
+import tech.thorley.cadence.audio.AudioFileInspector
 import tech.thorley.cadence.data.BookStorage
 import tech.thorley.cadence.data.SettingsStore
+import tech.thorley.cadence.tts.OpenAiCompatibleLanTtsProvider
 import tech.thorley.cadence.tts.TtsProviderRegistry
 import tech.thorley.cadence.tts.VoicePreviewCache
 import java.io.File
@@ -16,12 +20,22 @@ class CadenceApp : Application() {
         private set
     lateinit var previewCache: VoicePreviewCache
         private set
+    lateinit var audioCodec: AudioCodec
+        private set
 
     override fun onCreate() {
         super.onCreate()
-        storage = BookStorage(File(filesDir, "books"))
+        audioCodec = AndroidM4bCodec()
+        storage = BookStorage(
+            File(filesDir, "books"),
+            durationInspector = { AudioFileInspector.durationSeconds(it) }
+        )
         settings = SettingsStore(this)
-        registry = TtsProviderRegistry.default(apiKeyProvider = { settings.getGeminiApiKey() })
+        registry = TtsProviderRegistry.default(
+            apiKeyProvider = { settings.getGeminiApiKey() },
+            lanConfigProvider = { settings.lanConfig() },
+            lanVoicesProvider = { settings.getLanVoices() }
+        )
         previewCache = VoicePreviewCache(File(cacheDir, "voice_previews"))
     }
 }
