@@ -42,6 +42,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import tech.thorley.cadence.BuildConfig
 import tech.thorley.cadence.data.AppSettings
 import tech.thorley.cadence.tts.TtsProviderRegistry
 import tech.thorley.cadence.ui.theme.OkGreen
@@ -374,6 +375,49 @@ fun SettingsScreen(
                         Spacer(Modifier.width(4.dp))
                         Text("Clear")
                     }
+                }
+            }
+        }
+
+        // About section
+        item {
+            Spacer(Modifier.height(4.dp))
+            Text("About", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(6.dp))
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Cadence",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Version " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "On-device ebook-to-audiobook converter and player. Import EPUB, HTML, or TXT books, render speech with Gemini, a self-hosted LAN TTS server, or the mock dry-run provider, and export chaptered M4B audiobooks.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Your library and playback progress stay on this device. API keys and LAN tokens are stored using Android Keystore-backed EncryptedSharedPreferences.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
