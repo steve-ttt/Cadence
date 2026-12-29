@@ -88,10 +88,9 @@ fun AppRoot(
         pendingExportBookId = null
     }
 
-    fun launchExport(bookId: String, title: String) {
+    fun launchExport(bookId: String, title: String, author: String) {
         pendingExportBookId = bookId
-        val safeName = title.lowercase().replace(Regex("""[^a-z0-9]+"""), "-").trim('-').ifEmpty { "audiobook" }
-        exportLauncher.launch("$safeName.m4b")
+        exportLauncher.launch(tech.thorley.cadence.data.BookStorage.exportFileName(title, author))
     }
 
     val isExpanded = widthSizeClass != WindowWidthSizeClass.Compact
@@ -182,7 +181,7 @@ fun AppRoot(
                                 onRenderAll = { useFlex -> viewModel.enqueueRender(selectedBook.id, useFlex = useFlex) },
                                 onRenderChapter = { idx, force, useFlex -> viewModel.enqueueRender(selectedBook.id, listOf(idx), force, useFlex = useFlex) },
                                 onPlayChapter = { idx -> viewModel.playBook(selectedBook.id, idx) },
-                                onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title) }
+                                onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title, selectedBook.book.author) }
                             )
                         } else {
                             LibraryScreen(
@@ -213,7 +212,7 @@ fun AppRoot(
                             onSelectChapter = viewModel.playerController::selectChapter,
                             onSetSpeed = viewModel.playerController::setSpeed,
                             onSetSleepTimer = viewModel.playerController::setSleepTimer,
-                            onExportM4b = { playingBook?.let { launchExport(it.id, it.book.title) } },
+                            onExportM4b = { playingBook?.let { launchExport(it.id, it.book.title, it.book.author) } },
                             onShareM4b = { playingBook?.let { viewModel.buildShareM4bIntent(it.id) { intent -> context.startActivity(intent) } } }
                         )
                     }
@@ -238,7 +237,7 @@ fun AppRoot(
                                 viewModel.playBook(selectedBook.id, idx)
                                 currentTab = TopTab.PLAYING
                             },
-                            onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title) }
+                            onExportM4b = { launchExport(selectedBook.id, selectedBook.book.title, selectedBook.book.author) }
                         )
                     }
                     currentTab == TopTab.LIBRARY -> {
@@ -270,7 +269,7 @@ fun AppRoot(
                             onSelectChapter = viewModel.playerController::selectChapter,
                             onSetSpeed = viewModel.playerController::setSpeed,
                             onSetSleepTimer = viewModel.playerController::setSleepTimer,
-                            onExportM4b = { playingBook?.let { launchExport(it.id, it.book.title) } },
+                            onExportM4b = { playingBook?.let { launchExport(it.id, it.book.title, it.book.author) } },
                             onShareM4b = { playingBook?.let { viewModel.buildShareM4bIntent(it.id) { intent -> context.startActivity(intent) } } }
                         )
                     }

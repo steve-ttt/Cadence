@@ -53,6 +53,13 @@ class M4bPipelineTest {
     }
 
     @Test
+    fun exportFileNameIncludesSanitizedTitleAndAuthor() {
+        assertEquals("accelerando-charles-stross.m4b", BookStorage.exportFileName("Accelerando", "Charles Stross"))
+        assertEquals("book-title.m4b", BookStorage.exportFileName("Book Title", ""))
+        assertEquals("audiobook.m4b", BookStorage.exportFileName("!!!", ""))
+    }
+
+    @Test
     fun migratesLegacyChapterWavsToM4bAndRemovesWavs() {
         val storage = BookStorage(tempFolder.newFolder("books"))
         val codec = TestAudioCodec()

@@ -204,7 +204,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isExporting = true)
             try {
-                val tmp = File(app.cacheDir, "exports/" + bookId + ".m4b")
+                val stored = withContext(Dispatchers.IO) { app.storage.loadStoredBook(bookId) }
+                val tmp = File(
+                    app.cacheDir,
+                    "exports/" + tech.thorley.cadence.data.BookStorage.exportFileName(
+                        stored.book.title,
+                        stored.book.author
+                    )
+                )
                 tmp.parentFile?.mkdirs()
                 AndroidM4bExporter.exportBookToM4b(app.storage, bookId, tmp)
                 withContext(Dispatchers.IO) {
@@ -226,7 +233,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _uiState.value = _uiState.value.copy(isExporting = true)
             try {
-                val outFile = File(app.cacheDir, "exports/" + bookId + ".m4b")
+                val stored = withContext(Dispatchers.IO) { app.storage.loadStoredBook(bookId) }
+                val outFile = File(
+                    app.cacheDir,
+                    "exports/" + tech.thorley.cadence.data.BookStorage.exportFileName(
+                        stored.book.title,
+                        stored.book.author
+                    )
+                )
                 outFile.parentFile?.mkdirs()
                 AndroidM4bExporter.exportBookToM4b(app.storage, bookId, outFile)
                 val uri = FileProvider.getUriForFile(app, app.packageName + ".fileprovider", outFile)

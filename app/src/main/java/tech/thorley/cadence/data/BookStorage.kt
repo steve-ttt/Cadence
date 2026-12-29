@@ -363,6 +363,18 @@ class BookStorage(
 
         fun legacyAudioName(index: Int): String = "chapter-%03d.wav".format(index + 1)
 
+        /** User-facing M4B filename: title-author.m4b (sanitized, lowercase, bounded length). */
+        fun exportFileName(title: String, author: String): String {
+            fun clean(value: String, max: Int): String = value.lowercase()
+                .replace(Regex("""[^a-z0-9]+"""), "-")
+                .trim('-')
+                .take(max)
+                .trim('-')
+            val parts = listOf(clean(title, 60), clean(author, 40)).filter { it.isNotEmpty() }
+            val base = parts.joinToString("-").ifEmpty { "audiobook" }
+            return "$base.m4b"
+        }
+
         fun slugify(title: String): String {
             val base = title.lowercase()
                 .replace(Regex("[^a-z0-9]+"), "-")
