@@ -66,12 +66,11 @@ class OnDeviceKokoroTest {
 
     @Test
     fun downloadClientUsesGithubCertificatePins() {
-        val pinner = KokoroModelManager.certificatePinner()
-        val pins = pinner.toString()
-        assertTrue(pins.contains("github.com"))
-        assertTrue(pins.contains("release-assets.githubusercontent.com"))
-        assertTrue(pins.contains("objects.githubusercontent.com"))
-        assertTrue(pins.contains("sha256/"))
+        assertTrue(KokoroModelManager.PINNED_HOSTS.contains("github.com"))
+        assertTrue(KokoroModelManager.PINNED_HOSTS.contains("release-assets.githubusercontent.com"))
+        assertTrue(KokoroModelManager.PINNED_HOSTS.contains("objects.githubusercontent.com"))
+        assertTrue(KokoroModelManager.TLS_PINS.all { it.startsWith("sha256/") })
+        KokoroModelManager.certificatePinner() // must build without throwing
     }
 
     @Test

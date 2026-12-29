@@ -24,14 +24,18 @@ object KokoroModelManager {
     // Let's Encrypt root CA SPKI pins used by GitHub's TLS chain. Pinning the long-lived root
     // keys keeps downloads secure while surviving GitHub's frequent leaf/intermediate rotations;
     // the downloaded archive is additionally verified against EXPECTED_ARCHIVE_SHA256.
-    private const val ISRG_ROOT_X1_PIN = "sha256/C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M="
-    private const val ISRG_ROOT_X2_PIN = "sha256/diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI="
+    internal const val ISRG_ROOT_X1_PIN = "sha256/C5+lpZ7tcVwmwQIMcRtPbsQtWLABXhQzejna0wHFr8M="
+    internal const val ISRG_ROOT_X2_PIN = "sha256/diGVwiVYbubAI3RW4hB9xU8e/CH2GnkuvVFZE8zmgzI="
+    internal val PINNED_HOSTS = listOf(
+        "github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com"
+    )
+    internal val TLS_PINS = listOf(ISRG_ROOT_X1_PIN, ISRG_ROOT_X2_PIN)
 
-    fun certificatePinner(): CertificatePinner = CertificatePinner.Builder()
-        .add("github.com", ISRG_ROOT_X1_PIN, ISRG_ROOT_X2_PIN)
-        .add("release-assets.githubusercontent.com", ISRG_ROOT_X1_PIN, ISRG_ROOT_X2_PIN)
-        .add("objects.githubusercontent.com", ISRG_ROOT_X1_PIN, ISRG_ROOT_X2_PIN)
-        .build()
+    fun certificatePinner(): CertificatePinner = CertificatePinner.Builder().apply {
+        for (host in PINNED_HOSTS) add(host, *TLS_PINS.toTypedArray())
+    }.build()
 
     private val REQUIRED_FILES = listOf(
         MODEL_FILE_NAME,
