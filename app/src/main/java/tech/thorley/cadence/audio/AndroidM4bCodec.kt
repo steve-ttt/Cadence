@@ -19,15 +19,30 @@ import kotlin.math.roundToLong
 class AndroidM4bCodec(private val bitrate: Int = 64_000) : AudioCodec {
     override fun encodeWavToM4b(wavBytes: ByteArray, outputFile: File): AudioInfo {
         val info = WavAudio.parseHeader(wavBytes)
+        validateWav(info)
+        val dataOffset = info.dataOffset.toInt()
+        val dataSize = info.dataSize.toInt()
+        java.io.ByteArrayInputStream(wavBytes, dataOffset, dataSize).use { stream ->
+            encodePcmStreamToMp4(stream, info, outputFile)
+        }
+        return AudioInfo(info.durationSeconds, info.sampleRate, info.channels)
+    }
+
+    override fun encodeWavFileToM4b(wavFile: File, outputFile: File): AudioInfo {
+        val info = WavAudio.parseHeader(wavFile)
+        validateWav(info)
+        WavAudio.openPcmStream(wavFile).use { stream ->
+            encodePcmStreamToMp4(stream, info, outputFile)
+        }
+        return AudioInfo(info.durationSeconds, info.sampleRate, info.channels)
+    }
+
+    private fun validateWav(info: WavAudio.WavInfo) {
         require(info.bitsPerSample == 16) {
             "Only 16-bit PCM WAV can be encoded (got ${info.bitsPerSample}-bit)"
         }
         require(info.sampleRate > 0 && info.channels > 0) { "Invalid WAV format" }
-        val dataOffset = info.dataOffset.toInt()
-        val dataSize = info.dataSize.toInt()
-        val pcm = wavBytes.copyOfRange(dataOffset, dataOffset + dataSize)
-        encodePcmToMp4(pcm, info.sampleRate, info.channels, outputFile)
-        return AudioInfo(info.durationSeconds, info.sampleRate, info.channels)
+        require(info.dataSize > 0L) { "WAV contains no audio data" }
     }
 
     override fun remuxM4bs(
@@ -119,13 +134,11 @@ class AndroidM4bCodec(private val bitrate: Int = 64_000) : AudioCodec {
         }
     }
 
-    private fun encodePcmToMp4(pcm: ByteArray, sampleRate: Int, channels: Int, outputFile: File) {
+    private fun encodePcmStreamToMp4(stream: java.io.InputStream, info: WavAudio.WavInfo, outputFile: File) {
         outputFile.absoluteFile.parentFile?.mkdirs()
         if (outputFile.exists()) outputFile.delete()
-        if (pcm.isEmpty()) {
-            outputFile.delete()
-            throw IllegalArgumentException("Cannot encode empty WAV audio")
-        }
+        val sampleRate = info.sampleRate
+        val channels = info.channels
         val format = MediaFormat.createAudioFormat(MediaFormat.MIMETYPE_AUDIO_AAC, sampleRate, channels).apply {
             setInteger(MediaFormat.KEY_AAC_PROFILE, MediaCodecInfo.CodecProfileLevel.AACObjectLC)
             setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
@@ -178,20 +191,38 @@ class AndroidM4bCodec(private val bitrate: Int = 64_000) : AudioCodec {
             }
 
             val frameBytes = 2 * channels
-            var offset = 0
-            while (offset < pcm.size) {
+            val readBuf = ByteArray(16_384)
+            var pending = ByteArray(0)
+            var pendingOffset = 0
+            var eof = false
+            while (true) {
+                if (pendingOffset >= pending.size && !eof) {
+                    val n = stream.read(readBuf)
+                    if (n < 0) {
+                        eof = true
+                    } else if (n > 0) {
+                        val aligned = (n / frameBytes) * frameBytes
+                        pending = readBuf.copyOf(aligned)
+                        pendingOffset = 0
+                    }
+                }
+                if (pendingOffset >= pending.size) {
+                    if (eof) break
+                    continue
+                }
                 val inIdx = codec.dequeueInputBuffer(10_000L)
                 if (inIdx >= 0) {
                     val inBuf = codec.getInputBuffer(inIdx)!!
                     inBuf.clear()
-                    val maxBytes = minOf(inBuf.remaining(), pcm.size - offset)
+                    val remaining = pending.size - pendingOffset
+                    val maxBytes = minOf(inBuf.remaining(), remaining)
                     val chunk = (maxBytes / frameBytes) * frameBytes
                     if (chunk > 0) {
-                        inBuf.put(pcm, offset, chunk)
+                        inBuf.put(pending, pendingOffset, chunk)
                         val ptsUs = (totalSamplesFed * 1_000_000L) / sampleRate
                         codec.queueInputBuffer(inIdx, 0, chunk, ptsUs, 0)
                         totalSamplesFed += chunk / frameBytes
-                        offset += chunk
+                        pendingOffset += chunk
                     }
                 }
                 drain(false)

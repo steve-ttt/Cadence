@@ -20,6 +20,9 @@ data class AudioInfo(
 interface AudioCodec {
     fun encodeWavToM4b(wavBytes: ByteArray, outputFile: File): AudioInfo
 
+    fun encodeWavFileToM4b(wavFile: File, outputFile: File): AudioInfo =
+        encodeWavToM4b(wavFile.readBytes(), outputFile)
+
     fun remuxM4bs(
         inputs: List<File>,
         outputFile: File,

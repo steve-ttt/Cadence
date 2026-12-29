@@ -56,9 +56,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _uiState = MutableStateFlow(AppUiState())
     val uiState: StateFlow<AppUiState> = _uiState.asStateFlow()
     val playerState: StateFlow<PlayerUiState> = playerController.state
-    private val migrationLock = Any()
-    @Volatile
-    private var legacyMigrationDone = false
+    private val legacyMigrationStarted = java.util.concurrent.atomic.AtomicBoolean(false)
 
     init {
         refreshAll()
@@ -66,23 +64,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshAll() {
         viewModelScope.launch(Dispatchers.IO) {
-            synchronized(migrationLock) {
-                if (!legacyMigrationDone) {
-                    runCatching { LegacyAudioMigrator.migrateAll(app.storage, app.audioCodec) }
-                    legacyMigrationDone = true
-                }
+            refreshStateNow()
+            maybeStartLegacyMigration()
+        }
+    }
+
+    private suspend fun refreshStateNow() {
+        val books = app.storage.listBooks()
+        val settings = app.settings.load()
+        val audioBytes = app.storage.totalAudioBytes()
+        val currentSel = _uiState.value.selectedBookId
+        val nextSel = if (currentSel != null && books.any { it.id == currentSel }) currentSel else books.firstOrNull()?.id
+        _uiState.value = _uiState.value.copy(
+            books = books,
+            selectedBookId = nextSel,
+            settings = settings,
+            cachedAudioBytes = audioBytes
+        )
+    }
+
+    private fun maybeStartLegacyMigration() {
+        if (!legacyMigrationStarted.compareAndSet(false, true)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val converted = runCatching {
+                LegacyAudioMigrator.migrateAll(app.storage, app.audioCodec)
             }
-            val books = app.storage.listBooks()
-            val settings = app.settings.load()
-            val audioBytes = app.storage.totalAudioBytes()
-            val currentSel = _uiState.value.selectedBookId
-            val nextSel = if (currentSel != null && books.any { it.id == currentSel }) currentSel else books.firstOrNull()?.id
-            _uiState.value = _uiState.value.copy(
-                books = books,
-                selectedBookId = nextSel,
-                settings = settings,
-                cachedAudioBytes = audioBytes
-            )
+            if (converted.isSuccess) {
+                refreshStateNow()
+            } else {
+                legacyMigrationStarted.set(false)
+            }
         }
     }
 

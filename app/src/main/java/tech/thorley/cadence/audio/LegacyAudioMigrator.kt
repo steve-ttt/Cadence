@@ -24,7 +24,7 @@ object LegacyAudioMigrator {
                     if (!target.exists() || target.length() <= 0L) {
                         val tmp = File(target.parentFile, "${target.name}.migrate.tmp")
                         try {
-                            val info = codec.encodeWavToM4b(wav.readBytes(), tmp)
+                            val info = codec.encodeWavFileToM4b(wav, tmp)
                             require(info.durationSeconds > 0.0) { "Empty audio after migrating ${wav.name}" }
                             Files.move(
                                 tmp.toPath(),
