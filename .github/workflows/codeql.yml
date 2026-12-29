@@ -37,7 +37,7 @@ jobs:
           queries: security-extended
 
       - name: Build debug APK for analysis
-        run: ./gradlew :app:assembleDebug --no-daemon
+        run: ./gradlew :app:assembleDebug --no-daemon --rerun-tasks
 
       - name: Analyze with CodeQL
         uses: github/codeql-action/analyze@v3
